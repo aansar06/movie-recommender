@@ -1,25 +1,54 @@
 import pytest
+from pydantic import ValidationError
 
 from app.core.settings import Settings
 
+LOCAL_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
-def test_environment_defaults_to_development(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("ENVIRONMENT", raising=False)
 
+@pytest.fixture(autouse=True)
+def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test with none of the settings' variables set."""
+    for name in ("ENVIRONMENT", "DATABASE_URL", "DATABASE_CONNECT_TIMEOUT_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_environment_defaults_to_development() -> None:
     # _env_file=None so a developer's local `.env` cannot change the result.
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, database_url=LOCAL_URL)
 
     assert settings.environment == "development"
 
 
-def test_environment_is_read_from_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_values_are_read_from_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("DATABASE_URL", LOCAL_URL)
 
-    assert Settings(_env_file=None).environment == "production"
+    settings = Settings(_env_file=None)
+
+    assert settings.environment == "production"
+    assert settings.database_url.endswith("@127.0.0.1:54322/postgres")
 
 
-def test_unknown_environment_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ENVIRONMENT", "staging")
+def test_unknown_environment_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, environment="staging", database_url=LOCAL_URL)
 
-    with pytest.raises(ValueError):
+
+def test_database_url_is_required() -> None:
+    with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:p@host:5432/db",
+        "postgres://u:p@host:5432/db",
+        "postgresql+asyncpg://u:p@host:5432/db",
+    ],
+)
+def test_database_url_always_uses_asyncpg(url: str) -> None:
+    settings = Settings(_env_file=None, database_url=url)
+
+    assert settings.database_url == "postgresql+asyncpg://u:p@host:5432/db"

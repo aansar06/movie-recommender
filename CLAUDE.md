@@ -23,7 +23,7 @@ Full-stack movie recommendation app: FastAPI backend, React SPA, Supabase (Postg
 
 ## Stack
 
-- Backend: Python 3.12, FastAPI, Pydantic, SQLAlchemy 2.0 async + asyncpg, numpy, scikit-learn, fastembed (ONNX). No PyTorch.
+- Backend: Python 3.12, FastAPI, Pydantic, SQLAlchemy 2.x (2.0-style API) async + asyncpg, numpy, scikit-learn, fastembed (ONNX). No PyTorch.
 - Frontend: React, TypeScript (strict), Vite, React Router, TanStack Query, Tailwind, shadcn/ui, lucide-react. supabase-js is for auth only; all data goes through the API.
 - Database: Supabase Postgres + pgvector. Schema changes are SQL files in `supabase/migrations/` and must be backward compatible.
 - Tooling: uv, ruff, mypy, pytest, httpx, respx; npm, eslint, Vitest, React Testing Library, MSW; Playwright.
