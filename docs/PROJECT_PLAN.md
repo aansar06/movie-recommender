@@ -77,7 +77,7 @@ Python backend, TypeScript/React frontend, Supabase for Postgres + Auth + Storag
 | --- | --- | --- | --- |
 | Backend API | Python, FastAPI, Pydantic, pydantic-settings | Confirmed | Typed models, auto OpenAPI docs, async I/O for TMDB calls, dependency injection for auth |
 | Database access | SQLAlchemy 2.0 (async) + asyncpg | Confirmed | Explicit, typed queries; works with pgvector; easy to test |
-| Database | Supabase Postgres + pgvector extension (HNSW index, cosine) | Confirmed | Nearest-movie search inside the database |
+| Database | Supabase Postgres + pgvector extension (exact cosine scan; HNSW index only if latency requires it; Amended 2026-11-27, A15) | Confirmed | Nearest-movie search inside the database |
 | Schema changes | Supabase CLI migrations (plain SQL files) | Confirmed | One source of truth for tables, RLS policies and extensions |
 | Auth | Supabase Auth | Confirmed | Google, email/password, confirmation, reset |
 | File storage | Supabase Storage, behind a swappable interface | Confirmed | Weekly fitted-pieces bundle (Section 8) |
@@ -126,7 +126,7 @@ FastAPI on Google Cloud Run (scale to zero, 1 GB)
   |-- TMDB API (search, trending, details; key server-side; short cache)
   |-- Supabase Postgres + pgvector (catalog, vectors, likes, reports)
   |-- Supabase Storage (fitted-pieces bundle, loaded lazily)
-  '-- fastembed / ONNX model (baked into the image; used for out-of-catalog likes)
+  '-- fastembed / ONNX model (baked into the image, loaded lazily; used for out-of-catalog likes)
 
 GitHub Actions (scheduled)
   |-- weekly: ingestion -> feature build -> evaluation -> cleanup -> reports
@@ -190,7 +190,7 @@ Movie attributes are normalized into lookup and link tables; vectors are version
 
 | Table | Columns | Notes |
 | --- | --- | --- |
-| `movies` | `id` bigint PK (= TMDB id), `title`, `overview`, `release_date`, `original_language`, `runtime`, `popularity`, `vote_average`, `vote_count`, `poster_path`, `backdrop_path`, `source` (`top_list` or `user_like`), `is_active` bool, `tmdb_updated_at`, `ingested_at`, `updated_at` | `source` records how the movie first entered and never changes afterward. `is_active=false` when TMDB returns 404; never delete (likes point here). |
+| `movies` | `id` bigint PK (= TMDB id), `title`, `overview`, `release_date`, `original_language`, `runtime`, `popularity`, `vote_average`, `vote_count`, `poster_path`, `backdrop_path`, `source` (`top_list` or `user_like`), `is_active` bool, `in_top_list` bool, `tmdb_updated_at`, `ingested_at`, `updated_at` | `source` records how the movie first entered and never changes afterward. `in_top_list` is set by each weekly ingestion run (Amended 2026-11-27, A9). `is_active=false` when TMDB returns 404; never delete (likes point here). |
 | `genres` | `id` (TMDB genre id) PK, `name` | One row per genre |
 | `movie_genres` | `movie_id`, `genre_id`, PK both | Link table |
 | `keywords` | `id` (TMDB keyword id) PK, `name` | One row per keyword |
@@ -202,11 +202,11 @@ Movie attributes are normalized into lookup and link tables; vectors are version
 
 | Table | Columns | Notes |
 | --- | --- | --- |
-| `feature_versions` | `version` int PK, `status` (`building`, `active`, `retired`), `dims`, `block_weights` jsonb, `bundle_path`, `embedding_model`, `created_at`, `activated_at` | Exactly one `active` row. API and jobs read the active version here. |
+| `feature_versions` | `version` int PK, `status` (`building`, `active`, `retired`, `rejected`), `dims`, `block_weights` jsonb, `bundle_path`, `embedding_model`, `created_at`, `activated_at` | Exactly one `active` row. API and jobs read the active version here. |
 | `movie_features` | `movie_id`, `version`, `embedding` vector(D), `built_by` (`weekly` or `instant`), `computed_at`; PK (`movie_id`, `version`) | Keep the active and the previous version (rollback). D is fixed by settings. |
 | `overview_embeddings` | `movie_id` PK, `model_name`, `overview_hash`, `embedding` vector(384), `computed_at` | Cache: reuse when the overview text and model are unchanged. |
 
-Indexing: an HNSW cosine index on `movie_features.embedding`, scoped to the active version (a partial index created by the job before activation). At about 10k rows an exact scan may also be fast enough; measure and pick the simpler option that meets latency.
+Indexing: nearest-movie retrieval uses an exact cosine scan over the active version. An HNSW index is added only if measured latency requires it (Amended 2026-11-27, A15).
 
 ### User and reporting tables
 
@@ -240,7 +240,7 @@ Once a week (Confirmed: weekly, not nightly), the job rebuilds the current top-m
 2. **Build the current top list** from `/discover/movie` sorted three ways: by vote count, by popularity (catches new releases), and by rating with a minimum vote count. Union, de-duplicate, drop adult titles, keep about 10,000 ids. This list is held in memory only and discarded after the run.
 3. **Find changed movies** via TMDB's changes endpoint for the past week, intersected with stored ids.
 4. **Fetch** = (top-list ids not stored) ∪ (stored ids that changed). Typically dozens to a few hundred; this churn estimate is unmeasured, so log it every run.
-5. **Fetch and store each movie** with one call (`append_to_response=keywords,credits`). In one transaction per movie: upsert the `movies` row and replace its genre, keyword and credit links. New movies from the top list get `source = 'top_list'`.
+5. **Fetch and store each movie** with one call (`append_to_response=keywords,credits`). In one transaction per movie: upsert the `movies` row and replace its genre, keyword and credit links. New movies from the top list get `source = 'top_list'`. Then set `in_top_list` to true for every stored id in this run's top list and false for all others (Amended 2026-11-27, A9).
 6. **Record the run** in `job_runs` with counts: added, updated, failed, marked inactive.
 
 ### Rules and edge cases
@@ -261,7 +261,7 @@ The "fetch one movie from TMDB and store it" function is shared by this job and 
 
 ### Local seed
 
-A fixture of about 500 movies (JSON, in the repo, generated once from TMDB) is loaded by `make seed` so local development needs no TMDB key and no long ingestion run.
+The repo commits only a small synthetic movie fixture, used by tests. The real local seed (about 500 movies) is generated by a script using the owner's TMDB key and is gitignored; `make seed` loads it when present, so local development needs no long ingestion run (Amended 2026-11-27, A12).
 
 ## 8. Movie vectors and the feature build job
 
@@ -287,17 +287,18 @@ Each block is L2-normalized, multiplied by the square root of its weight, and th
 \cos(a, b) = \sum_i w_i \cdot \cos(a_i, b_i)
 ```
 
-So each weight reads directly as "genres count 30%". **Empty block** (no keywords, no overview, and so on): the block is all zeros and the remaining blocks' weights are scaled up so they sum to 1 (for example genres 0.30 / 0.80 = 0.375 when the overview is missing).
+So each weight reads directly as "genres count 30%". **Empty block** (no keywords, no overview, and so on): the block is all zeros and the remaining blocks' weights are scaled up so they sum to 1 (for example genres 0.30 / 0.80 = 0.375 when the overview is missing). The identity above is exact only when both movies have every block; when either has an empty block, the per-movie rescaling makes it approximate (Amended 2026-11-27, A6).
 
 ### Feature build job (weekly, right after ingestion)
 
 1. Load every active movie with its genres, keywords, people, overview, release date and language.
-2. **Fit** the catalog-wide pieces: genre list, language and decade lists, keyword TF-IDF + SVD, people TF-IDF + SVD.
+2. **Fit** the catalog-wide pieces: keyword TF-IDF + SVD and people TF-IDF + SVD. The genre, language and decade lists are fixed lists in settings, so the vector dimension never changes (Amended 2026-11-27, A3).
 3. **Overview embeddings:** reuse the cached embedding from `overview_embeddings` when the overview hash and model are unchanged; embed only new or edited overviews.
 4. **Build** every movie's vector with the shared `build_vector` function.
-5. **Write** all vectors under a new version with status `building`; create the index; then mark it `active` and the previous version `retired`. The app never mixes vectors from two versions. Keep the previous version's vectors for rollback; delete older ones.
-6. **Upload the fitted-pieces bundle** for the new version (below) and record its path in `feature_versions`.
-7. Then the weekly evaluation runs on the new version (Section 14).
+5. **Write** all vectors under a new version with status `building`.
+6. **Upload the fitted-pieces bundle** for the new version (below) and record its path in `feature_versions`, before the version can become active (Amended 2026-11-27, A4).
+7. **Evaluate** the new version while it is still `building` (Section 14). If Recall@10 and NDCG@10 do not drop past the gate threshold against the current active version, mark it `active` and the previous version `retired`; otherwise mark it `rejected` and keep the current version. The first-ever version activates without a comparison (Amended 2026-11-27, A5). The app never mixes vectors from two versions. Keep the previous version's vectors for rollback; delete older ones.
+8. **Catch up:** after activation, build vectors for any active movie that has none in the new version, such as a movie liked out of catalog during the build (Amended 2026-11-27, A19).
 
 Why refit everything weekly: IDF weights and SVD components are learned from the whole catalog, so any catalog change shifts them slightly for every movie.
 
@@ -314,7 +315,7 @@ The reference data both the weekly job and the API need so that a vector built a
 - **Plain data (JSON + numpy), not pickle**: pickle can run code when loaded and breaks across scikit-learn versions.
 - Stored in **Supabase Storage** at `features/v{N}/`, accessed only through a small storage interface (`upload(version, files)`, `download(version)`), so it can be swapped for Google Cloud Storage later in an hour or two with no other changes. Tests use an in-memory fake.
 - Keep the last 3 to 4 versions; the weekly job deletes older bundles (stays well under Supabase's 1 GB storage limit).
-- **The API loads the bundle lazily**: only on the first out-of-catalog like an instance handles, never at startup. Downloading at every cold start would exceed Supabase's 5 GB/month egress limit. The API keeps the loaded version in memory and reloads only when `feature_versions` shows a newer active version.
+- **The API loads the bundle lazily**: only on the first out-of-catalog like an instance handles, never at startup. Downloading at every cold start would exceed Supabase's 5 GB/month egress limit. The API keeps the loaded version in memory and reloads only when `feature_versions` shows a newer active version. The ONNX model is loaded the same way: baked into the image, but loaded into memory only on the first out-of-catalog like (Amended 2026-11-27, A14).
 
 ### One recipe: the shared `build_vector` function (Confirmed)
 
@@ -369,7 +370,7 @@ Maximal marginal relevance picks one movie at a time, rewarding relevance and pe
 
 ### "More like this" (`GET /movies/{id}/similar`)
 
-Item-to-item: the nearest active catalog movies to that movie's vector, excluding itself, with the same quality term. No login required.
+Item-to-item: the nearest active catalog movies to that movie's vector, excluding itself, with the same quality term. No login required. If the movie has no vector in the active version (for example a movie not in the catalog), the endpoint returns an empty list (Amended 2026-11-27, A18).
 
 ### Designed for a future hybrid (collaborative filtering)
 
@@ -439,7 +440,7 @@ A versioned REST API under `/api/v1` with typed Pydantic schemas, one consistent
 | GET | `/movies/trending` | No | Home row (TMDB trending, cached) |
 | GET | `/movies/top-rated` | No | Home row (catalog by quality score) |
 | GET | `/movies/{id}` | No | Details from the catalog; falls back to TMDB if not stored |
-| GET | `/movies/{id}/similar` | No | "More like this" (Section 9) |
+| GET | `/movies/{id}/similar` | No | "More like this" (Section 9); empty list when the movie has no vector (Amended 2026-11-27, A18) |
 | GET | `/me/likes?cursor=` | Yes | Liked movies with details, newest first, cursor-paginated |
 | GET | `/me/likes/ids` | Yes | All liked movie ids (feeds the browser's liked set) |
 | PUT | `/me/likes/{movie_id}` | Yes | Like (idempotent, 204); handles out-of-catalog movies (Section 10) |
@@ -455,6 +456,7 @@ A versioned REST API under `/api/v1` with typed Pydantic schemas, one consistent
 - **Dev-only diversity parameter:** `GET /me/recommendations?diversity=0.3` is honored only when the app runs in development mode; production ignores it and uses the configured value.
 - **TMDB caching:** search and trending results cached in memory per instance for a few minutes. Cloud Run instances are short-lived, so this is best-effort only.
 - **CORS:** only the Vercel frontend origin (and localhost in development). Preview deployment URLs may also need allowing; decide when setting up Vercel.
+- **Rate limiting:** a simple per-IP limit on the unauthenticated endpoints, including `POST /demo/session`. The limits are settings (Amended 2026-11-27, A17).
 - **Types:** the frontend's TypeScript API types are generated from FastAPI's OpenAPI schema (openapi-typescript), regenerated in CI.
 - **Layering:** routers (HTTP only) → services (business logic) → repositories (database queries). Each layer is testable alone.
 
@@ -471,6 +473,7 @@ A React + TypeScript SPA on Vercel with a distinctive movie-app look built from 
 - On sign-in, load `GET /me/likes/ids` into one cached Set of liked ids. Every heart on every card reads from it; no card waits on a request.
 - The like mutation uses TanStack Query's optimistic pattern: `onMutate` cancels in-flight likes queries, snapshots the Set, and flips the movie immediately; `onError` restores the snapshot and shows a quiet toast; `onSettled` refreshes the Liked page list.
 - Rapid clicks on one movie: mutations share a per-movie `mutationKey` and only the final intended state needs to reach the server. Idempotent endpoints make last-write-wins correct.
+- **For You waits for likes to settle:** the recommendations query does not run while any like or unlike request is in flight, so a list computed before a like was saved is never cached under the new liked-set key (Amended 2026-11-27, A16).
 - **Required test:** a failed like request rolls the heart back.
 
 ### Recommendations cache: memoized by liked-set hash (Confirmed)
@@ -528,7 +531,7 @@ The browser holds the Supabase session (supabase-js refreshes it) and sends the 
 
 - One shared account with a preset list of liked movies, so recommendations are visible in one click.
 - **Reset on every "Try the demo" click** to the preset likes, so every interviewer starts from the same state.
-- Protected: cannot be deleted; email and password changes are hidden in the UI and refused by the API.
+- Protected: cannot be deleted; email and password changes are hidden in the UI, and `POST /demo/session` resets the demo email and password on every click (those changes go from supabase-js straight to Supabase Auth, so the API cannot refuse them) (Amended 2026-11-27, A7).
 - Accepted edge case: two people using the demo at the same moment can reset each other's likes.
 - **Implementation:** `POST /api/v1/demo/session` (server-side, service key): reset the demo user's likes to the preset, set the demo password from a secret, sign in server-side and return the session; the browser calls `supabase.auth.setSession`. This keeps the demo password out of the frontend.
 
@@ -587,7 +590,7 @@ Recommendation quality is measured offline by hiding some of real MovieLens user
 
 ### Quality gate in CI
 
-No threshold exists until the first measured score. After Milestone 8 records a baseline on the fixed 2,000-user sample, CI fails a change if Recall@10 or NDCG@10 drops more than about 5% relative to the baseline, or if the recommender stops beating the most-popular baseline. Intentional trade-offs (for example turning on diversity) update the baseline deliberately. Adjust the 5% once run-to-run variation is known.
+No threshold exists until the first measured score. After Milestone 8 records a baseline on the fixed 2,000-user sample, CI fails a change if Recall@10 or NDCG@10 drops more than about 5% relative to the project's own baseline. The most-popular and random baselines are reported in every run but are not pass/fail conditions (Amended 2026-11-27, A11). CI evaluation reads a catalog snapshot produced by the weekly job and stored as a GitHub Actions cache; CI never reads the production database (Amended 2026-11-27, A10). Intentional trade-offs (for example turning on diversity) update the baseline deliberately. Adjust the 5% once run-to-run variation is known.
 
 ### Tracking reports (Confirmed)
 
@@ -595,7 +598,7 @@ No threshold exists until the first measured score. After Milestone 8 records a 
 | --- | --- | --- |
 | Every evaluation run | `eval_runs` | Date, git SHA, feature version, catalog size, sample, settings, metrics |
 | MovieLens overlap | `eval_runs` | Overlap rate (share of held-out likes in the catalog) and the most-missed movies ranked by how many users they were held out for |
-| Real users' out-of-catalog likes | `catalog_reports` (weekly) | Share of likes on `source = 'user_like'` movies and the most-liked such movies |
+| Real users' out-of-catalog likes | `catalog_reports` (weekly) | Share of likes on movies with `in_top_list = false` and the most-liked such movies (Amended 2026-11-27, A9) |
 
 These guide catalog improvements: frequently missed movies are evidence for adding them to the catalog later (for example MovieLens movies with 50+ ratings), backed by data. All reports are cheap: counts during runs plus one weekly SQL query.
 
@@ -609,7 +612,7 @@ Every subtask ships with tests that prove it works; integration tests run agains
 
 | Level | Tools | What it covers |
 | --- | --- | --- |
-| Unit (backend) | pytest | Feature blocks and `build_vector` with tiny hand-built fixtures and known answers (for example two movies sharing only a genre have cosine = genre weight); scoring, Bayesian quality, MMR, cold start, reasons, liked-set handling |
+| Unit (backend) | pytest | Feature blocks and `build_vector` with tiny hand-built fixtures and known answers (for example two movies sharing only a genre have cosine = genre weight; exact-value tests use movies with every block present, Amended 2026-11-27, A6); scoring, Bayesian quality, MMR, cold start, reasons, liked-set handling |
 | API (backend) | pytest + httpx, auth dependency overridden | Every endpoint: status codes, error shape, idempotent likes, `/me` scoping, demo protections, account deletion |
 | Integration | pytest against local Supabase (`supabase start`) | Migrations apply cleanly; pgvector retrieval; cascade deletes; ingestion upserts |
 | External APIs | respx | TMDB mocked, including 404, 429 and thin-data movies (no keywords, no director, no overview) |
@@ -631,8 +634,8 @@ All jobs run on GitHub Actions (free and unlimited on standard runners for a pub
 
 | Workflow | Trigger | Steps |
 | --- | --- | --- |
-| Weekly pipeline | Weekly cron (for example Sunday night) + manual "run now" | 1. Catalog ingestion (Section 7) → 2. Feature build + bundle upload + version switch (Section 8) → 3. Weekly evaluation, 20k users (Section 14) → 4. Cleanup: delete bundles beyond the last 3 to 4 versions and vectors older than the previous version → 5. Out-of-catalog report (`catalog_reports`) |
-| Keep-alive | Every 2 to 3 days | One simple database query so the Supabase free project does not pause after 7 days of low activity |
+| Weekly pipeline | Weekly, triggered by Google Cloud Scheduler via `workflow_dispatch` (for example Sunday night) + manual "run now" (Amended 2026-11-27, A13) | 1. Catalog ingestion (Section 7) → 2. Feature build + bundle upload → 3. Weekly evaluation of the new version, 20k users (Section 14) → version switch or rejection, then catch-up vectors (Section 8; Amended 2026-11-27, A5) → 4. Cleanup: delete bundles beyond the last 3 to 4 versions and vectors older than the previous version → 5. Out-of-catalog report (`catalog_reports`) |
+| Keep-alive | Every 2 to 3 days, triggered by Google Cloud Scheduler via `workflow_dispatch` (Amended 2026-11-27, A13) | One simple database query so the Supabase free project does not pause after 7 days of low activity |
 | CI | Every pull request and push | ruff, mypy, eslint, tsc; backend and frontend tests; parity test; OpenAPI type generation check; evaluation gate on the 2k sample when recommender or feature code changes |
 | Migrations | Merge to `main` | Apply new SQL migrations to the hosted database |
 | Deploy backend | Merge to `main` | Build the container, push to Google's registry, deploy to Cloud Run (Workload Identity Federation, no stored Google key) |
@@ -652,7 +655,7 @@ The owner develops with Claude Code in VS Code on their own machine; the full st
 
 ### Prerequisites
 
-Git, Docker Desktop, Python 3.12+, uv, Node.js (LTS), the Supabase CLI. Later, for deployment: the Google Cloud CLI.
+Git, Docker Desktop, Python 3.12 (pinned via uv; Amended 2026-11-27, A20), uv, Node.js (LTS), the Supabase CLI. Later, for deployment: the Google Cloud CLI.
 
 ### Commands
 
@@ -660,10 +663,11 @@ Git, Docker Desktop, Python 3.12+, uv, Node.js (LTS), the Supabase CLI. Later, f
 | --- | --- |
 | `supabase start` | Local Postgres + pgvector, Auth, Storage and the test inbox for auth emails |
 | `make migrate` | Apply migrations to the local database |
-| `make seed` | Load the \~500-movie fixture, build its vectors and bundle, create the demo account with preset likes |
+| `make seed` | Load the \~500-movie local seed (generated with the owner's TMDB key, gitignored), build its vectors and bundle, create the demo account with preset likes (Amended 2026-11-27, A12) |
 | `make api` | Run FastAPI with reload |
 | `make web` | Run the Vite dev server |
 | `make test` | Backend and frontend tests |
+| `make lint` | ruff, mypy, eslint, tsc (Added 2026-11-27) |
 | `make eval-ci` | Evaluation on the 2,000-user sample (downloads MovieLens once) |
 
 ### Environment
@@ -688,11 +692,12 @@ Backend on Google Cloud Run's free tier, frontend on Vercel, database/auth/stora
 | --- | --- | --- |
 | Billing mode | Request-based (default) | Pay only while handling requests; free allowance covers a portfolio app |
 | Minimum instances | 0 (scale to zero) | Free; cold starts of roughly 2 to 6 seconds after idle (estimate, measure after deploy) |
+| Maximum instances | A low cap, set in configuration | Bounds cost and abuse from the public endpoints (Amended 2026-11-27, A17) |
 | Memory | 1 GB | Comfortable for FastAPI + numpy + scikit-learn + ONNX model; confirm with the Milestone 6 measurement |
 | Startup CPU boost | On | Shorter cold starts |
 | Region | Same region as the Supabase project | Low database latency; choose both together at setup |
 | Budget alert | About $1 | Email if usage ever leaves the free allowance |
-| Image | ONNX model file baked in; no PyTorch | No model download at startup |
+| Image | ONNX model file baked in, loaded into memory lazily (Amended 2026-11-27, A14); no PyTorch | No model download at startup |
 
 Keep the image small (no unused libraries) to shorten cold starts. With request-based billing, CPU is throttled after a response, so never rely on background work after responding (Section 10). The API keeps its default Cloud Run address; users never see it.
 
@@ -725,6 +730,7 @@ Keep the image small (no unused libraries) to shorten cold starts. With request-
 | Google Cloud deploy identity | CI | Workload Identity Federation: GitHub proves its identity to Google; no long-lived key stored |
 | Email provider SMTP password | Supabase Auth | Supabase dashboard |
 | Google sign-in client secret | Supabase Auth | Supabase dashboard |
+| GitHub token for triggering workflows | Google Cloud Scheduler | Google Secret Manager; long-lived, so it must be rotated (Amended 2026-11-27, A13) |
 
 Not secret: Supabase URL, anon key, API URL (Vercel environment). Locally: `.env` (ignored) + `.env.example` (committed). The repo is **public** (Confirmed); enable GitHub secret scanning and push protection.
 
@@ -741,7 +747,7 @@ Not secret: Supabase URL, anon key, API URL (Vercel environment). Locally: `.env
 One monorepo with the backend, frontend, database migrations and evaluation side by side; the recommender is a shared package used by both the API and the jobs.
 
 ```text
-movie-recs/
+movie-recommender/       # (Amended 2026-11-27, A8)
 ├─ backend/
 │  ├─ app/
 │  │  ├─ api/v1/         # routers only: HTTP <-> service calls
@@ -766,7 +772,7 @@ movie-recs/
 │  └─ package.json
 ├─ supabase/
 │  ├─ migrations/        # SQL: tables, RLS, pgvector
-│  └─ seed/              # ~500-movie fixture, demo preset likes
+│  └─ seed/              # synthetic test fixture, demo preset likes; the real ~500-movie seed is generated locally and gitignored (Amended 2026-11-27, A12)
 ├─ eval/                 # MovieLens preparation, harness, metrics, baselines
 ├─ docs/PROJECT_PLAN.md  # this document
 ├─ .github/workflows/    # ci, weekly, keepalive, deploy
@@ -800,16 +806,16 @@ Eleven milestones, each building on the previous ones. Break every milestone int
 
 - Google sign-in, email + password with confirmation (local test inbox), forgot/reset password.
 - API JWT verification dependency; a protected `/me` test route.
-- Demo account: preset likes seed, `POST /demo/session`, reset on each click, protections.
-- Delete account (`DELETE /me`, cascade, confirmation UI).
-- **Done when:** each flow works end to end locally; API tests cover auth failures, demo protections and deletion cascade.
+- Demo account: `POST /demo/session`, email and password reset on each click, protections. Preset likes move to Milestone 5 (Amended 2026-11-27, A2).
+- Delete account (`DELETE /me`, confirmation UI). The cascade test moves to Milestone 5 (Amended 2026-11-27, A2).
+- **Done when:** each flow works end to end locally; API tests cover auth failures, demo protections and deletion.
 
 ### Milestone 3: Movie catalog
 
 - Catalog tables and `job_runs` migrations; RLS on all tables.
 - Typed TMDB client with throttling and backoff; shared fetch-and-store function; `source` field.
 - Ingestion job (Section 7) including changes endpoint, 14-day fallback, inactive marking.
-- The \~500-movie seed fixture and `make seed`.
+- The committed synthetic test fixture, the script that generates the \~500-movie local seed with the owner's TMDB key (output gitignored), and `make seed` (Amended 2026-11-27, A12).
 - **Done when:** a local ingestion run of a few hundred movies stores correct, complete records (spot-checked against TMDB); tests cover thin data, 404s and 429s.
 
 ### Milestone 4: Browsing
@@ -824,7 +830,8 @@ Eleven milestones, each building on the previous ones. Break every milestone int
 - `likes` table; like/unlike endpoints; `GET /me/likes` and `/me/likes/ids`.
 - Optimistic liked-set, per-movie mutation keys, rollback toast; Liked page.
 - Out-of-catalog like: fetch and store with `source = 'user_like'` (vector added in Milestone 6).
-- **Done when:** likes feel instant; the rollback test passes; out-of-catalog movies appear on the Liked page.
+- Demo account preset likes (reset on each demo click) and the account-deletion cascade test (Amended 2026-11-27, A2).
+- **Done when:** likes feel instant; the rollback test passes; out-of-catalog movies appear on the Liked page; demo likes reset; deleting an account removes its likes.
 
 ### Milestone 6: Movie vectors
 
@@ -848,7 +855,7 @@ Eleven milestones, each building on the previous ones. Break every milestone int
 - `eval_runs`, overlap rate and most-missed movies; `catalog_reports`.
 - Ablation (overview off) and diversity sweep; weight tuning.
 - Record the baseline and enable the CI quality gate.
-- **Done when:** the 2k CI run is deterministic and beats both baselines; reports are stored; the gate blocks an intentionally degraded change.
+- **Done when:** the 2k CI run is deterministic and reports both baselines alongside the recommender (beating them is reported, not required; Amended 2026-11-27, A11); reports are stored; the gate blocks an intentionally degraded change.
 
 ### Milestone 9: Deployment
 
@@ -932,6 +939,41 @@ The owner approved every proposed default on 2026-11-13, so they are all Confirm
 | TMDB setup and attribution as in Section 5 | Terms compliance |
 | No custom domain for now | Can be added later with settings only |
 | Movie-app visual style with Tailwind + shadcn/ui; frontend-design and UI/UX Pro Max skills | Distinctive look the owner wants |
+
+### Amendments (Confirmed on 2026-11-27)
+
+These resolve contradictions and gaps found when the plan was first reviewed. Where an amendment and an older sentence disagree, the amendment wins; the body text above has been updated to match and cites the amendment number.
+
+| # | Decision | Reason | Sections affected |
+| --- | --- | --- | --- |
+| A1 | Work reaches `main` through one short branch and one PR per subtask; CI must be green before the owner merges. | The plan required CI per subtask but named no workflow. | 1, 16, 19 |
+| A2 | Milestone 2 builds the demo session, password/email reset and protections without likes. The demo's preset likes and the account-deletion cascade test move to Milestone 5. | `movies` and `likes` do not exist until Milestones 3 and 5. | 13, 20 |
+| A3 | The genre, language and decade lists are fixed lists in settings, not refit weekly. Only the keyword and people TF-IDF + SVD are fitted. The vector dimension D is therefore constant; changing a list is a deliberate migration. | A fitted list could change D and break the `vector(D)` column. | 6, 8 |
+| A4 | The weekly job uploads the fitted-pieces bundle before a version can become active. | Activating first left a window where the API saw an active version with no bundle. | 8, 16 |
+| A5 | A new vector version is evaluated while still `building`. It is activated only if Recall@10 and NDCG@10 do not drop past the gate threshold against the current active version; otherwise the old version stays active and the new one is marked `rejected` (new status value). The first-ever version activates without a comparison. | A bad version should never go live before it is measured. | 6, 8, 14, 16 |
+| A6 | The identity cos(a, b) = Σ wᵢ·cos(aᵢ, bᵢ) is exact only when both movies have every block. With an empty block the per-movie rescaling makes it approximate. Unit tests that assert exact values use movies with all blocks present. | Keeps the explanation and the tests honest. | 8, 15 |
+| A7 | The demo account is protected by `POST /demo/session` resetting its email and password on every click, not by the API refusing changes (those calls go from supabase-js directly to Supabase Auth). | The API never sees email or password changes. | 13 |
+| A8 | The repository and root folder are named `movie-recommender`. | Matches the existing GitHub repo. | 19 |
+| A9 | `movies` gains `in_top_list` bool, updated by ingestion every week (true for ids in that run's top list, false otherwise). The out-of-catalog report uses `in_top_list = false`; `source` still records how a movie first entered. | `source` never changes, so it overstated out-of-catalog likes over time. | 6, 7, 10, 14 |
+| A10 | CI evaluation reads a catalog snapshot produced by the weekly job and stored as a GitHub Actions cache. CI never reads the production database. | CI has no 10k catalog and must not hold production credentials. | 14, 16 |
+| A11 | The CI quality gate fails only on a regression against the project's own recorded baseline. The most-popular and random baselines are reported in every run but are not pass/fail conditions. | Content-based recommenders often lose to most-popular on MovieLens recall. | 14, 20 (M8) |
+| A12 | The repo commits a small synthetic movie fixture for tests. The real local seed (~500 movies) is generated by a script using the owner's TMDB key and is gitignored. `make seed` uses the real seed when present. | Avoids publishing TMDB data in a public repo. | 7, 15, 17, 19 |
+| A13 | The weekly pipeline and keep-alive are triggered by Google Cloud Scheduler calling GitHub's `workflow_dispatch`, not by GitHub cron. Verify free-tier details at setup. | GitHub disables cron workflows after 60 days without repo activity. | 16, 18 |
+| A14 | The ONNX model is baked into the image but loaded into memory lazily, on the first out-of-catalog like an instance handles, like the bundle. | Shorter cold starts and lower idle memory. | 4, 8, 18 |
+| A15 | Nearest-movie retrieval uses an exact scan. An HNSW index is added only if measured latency requires it. | Simpler; exact at ~10k rows; avoids HNSW's `ef_search` result cap. | 3, 6, 8 |
+| A16 | The For You query does not run while a like or unlike request is in flight. | Otherwise a list computed before the like was saved is cached forever under the new liked-set key. | 12 |
+| A17 | Abuse protection: a Cloud Run max-instances cap and a simple per-IP rate limit on the unauthenticated endpoints, including `POST /demo/session`. Limits are settings. | Public endpoints proxy the TMDB key and reset the demo account. | 11, 18 |
+| A18 | `GET /movies/{id}/similar` returns an empty list when the movie has no vector in the active version. | The behavior was undefined for uncatalogued movies. | 9, 11 |
+| A19 | After activating a version, the feature job builds vectors for any active movie that has none in it. | A movie liked during the build got a vector only in the old version. | 8 |
+| A20 | Python is pinned to 3.12 (uv, CI and Docker). | Widest wheel support; the owner's default interpreter is 3.14. | 17 |
+
+### Open questions (decide at the named milestone)
+
+- M2: routes for the forgot-password request, the confirm-email notice and the OAuth callback.
+- M3: rule for cutting the union of the three discover lists to about 10k ids.
+- M7: retention for `rec_impressions`; whether cold-start lists are logged; the Home "For You" row threshold (1 like or 3 usable likes).
+- M8: how the CI baseline stays comparable when the snapshot changes weekly; what CI does if the snapshot cache has been evicted (GitHub drops caches unused for 7 days).
+- M9: database connection path from Cloud Run and Actions (pooler mode and asyncpg prepared statements); Artifact Registry free storage versus image size; the credential Cloud Scheduler uses to call GitHub (a new long-lived token to store and rotate).
 
 ### Glossary
 
