@@ -9,6 +9,7 @@ Full-stack movie recommendation app: FastAPI backend, React SPA, Supabase (Postg
 - Follow **Confirmed** decisions exactly. Do not substitute libraries, services or approaches.
 - Do not decide **Deferred** items or open questions. Build them as settings and ask the owner.
 - If something is not covered by the plan, ask. Do not invent requirements.
+- Propose any new decision or plan amendment and wait for approval before writing it.
 - Build in milestone order (Section 20). One subtask at a time: implement, test, verify, then wait for the owner's confirmation.
 - Every subtask ships with tests. It is not done until they pass locally and in CI.
 - Never commit secrets, `.env` files, MovieLens data or real TMDB data. Only the synthetic fixture is committed.
