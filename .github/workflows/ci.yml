@@ -37,7 +37,8 @@ jobs:
           version: "0.11.14" # same uv as local development
           working-directory: backend
           enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+          # Resolved relative to working-directory, so this is backend/uv.lock.
+          cache-dependency-glob: uv.lock
 
       # --locked fails if uv.lock is out of date with pyproject.toml, instead of
       # silently resolving different versions than the ones tested locally.
