@@ -1,0 +1,49 @@
+[project]
+name = "movie-recommender-backend"
+version = "0.1.0"
+description = "FastAPI backend, recommender and weekly jobs for the movie recommender"
+readme = "../README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.165.0",
+    "pydantic-settings>=2.16.3",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+# The backend is an application, not a library to publish.
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # import sorting
+    "B",   # flake8-bugbear: likely bugs
+    "UP",  # pyupgrade: modern syntax
+    "SIM", # flake8-simplify
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Lets tests `import app` without installing the backend as a package.
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
