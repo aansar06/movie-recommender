@@ -1,0 +1,92 @@
+# Lint, type-check and test every pull request and every push to main (plan
+# Section 16). Pushes to other branches are covered by their pull request, so
+# they are not run twice.
+#
+# CI runs the same Makefile targets as local development, so "passes locally"
+# and "passes in CI" mean the same thing.
+#
+# Third-party actions are pinned to a full commit SHA, not a tag, because a tag
+# can be moved to different code after the fact. The comment gives the version.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only token: CI only reads the code.
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff, mypy, pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.14" # same uv as local development
+          working-directory: backend
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      # --locked fails if uv.lock is out of date with pyproject.toml, instead of
+      # silently resolving different versions than the ones tested locally.
+      # uv installs the Python version in backend/.python-version (3.12).
+      - name: Install dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Lint and type-check
+        run: make lint-backend
+
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.1.0 # same Supabase CLI as local development
+
+      # Integration tests need only Postgres for now, so start just the
+      # database (it applies supabase/migrations/) rather than the full stack.
+      - name: Start local Supabase database
+        run: supabase db start
+
+      - name: Test
+        run: make test-backend
+
+  frontend:
+    name: Frontend (eslint, tsc, vitest, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # npm ci installs exactly what package-lock.json lists, and fails if it
+      # disagrees with package.json.
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-fund --no-audit
+
+      - name: Lint and type-check
+        run: make lint-frontend
+
+      - name: Test
+        run: make test-frontend
+
+      # Catches build-only failures (Vite config, CSS) that tests and tsc miss.
+      - name: Build
+        working-directory: frontend
+        run: npm run build
