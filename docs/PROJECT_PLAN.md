@@ -76,7 +76,7 @@ Python backend, TypeScript/React frontend, Supabase for Postgres + Auth + Storag
 | Layer | Choice | Status | Why |
 | --- | --- | --- | --- |
 | Backend API | Python, FastAPI, Pydantic, pydantic-settings | Confirmed | Typed models, auto OpenAPI docs, async I/O for TMDB calls, dependency injection for auth |
-| Database access | SQLAlchemy 2.0 (async) + asyncpg | Confirmed | Explicit, typed queries; works with pgvector; easy to test |
+| Database access | SQLAlchemy 2.x (2.0-style API, async) + asyncpg (Amended 2026-11-28, A21) | Confirmed | Explicit, typed queries; works with pgvector; easy to test |
 | Database | Supabase Postgres + pgvector extension (exact cosine scan; HNSW index only if latency requires it; Amended 2026-11-27, A15) | Confirmed | Nearest-movie search inside the database |
 | Schema changes | Supabase CLI migrations (plain SQL files) | Confirmed | One source of truth for tables, RLS policies and extensions |
 | Auth | Supabase Auth | Confirmed | Google, email/password, confirmation, reset |
@@ -884,7 +884,7 @@ The owner approved every proposed default on 2026-11-13, so they are all Confirm
 
 ### Approved defaults (Confirmed on 2026-11-13)
 
-- Backend libraries: FastAPI, Pydantic, SQLAlchemy 2.0 async + asyncpg, Supabase CLI migrations, uv/ruff/mypy
+- Backend libraries: FastAPI, Pydantic, SQLAlchemy 2.x (2.0-style API) async + asyncpg (Amended 2026-11-28, A21), Supabase CLI migrations, uv/ruff/mypy
 - Frontend libraries: Vite, React Router, supabase-js (auth only), openapi-typescript, lucide-react, Recharts
 - Backend-mediated data access with RLS as defense in depth; recommendations computed on request
 - API endpoint list and conventions (Section 11), including the demo session implementation
@@ -966,6 +966,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 | A18 | `GET /movies/{id}/similar` returns an empty list when the movie has no vector in the active version. | The behavior was undefined for uncatalogued movies. | 9, 11 |
 | A19 | After activating a version, the feature job builds vectors for any active movie that has none in it. | A movie liked during the build got a vector only in the old version. | 8 |
 | A20 | Python is pinned to 3.12 (uv, CI and Docker). | Widest wheel support; the owner's default interpreter is 3.14. | 17 |
+| A21 | SQLAlchemy 2.x with the 2.0-style API (currently 2.1), not pinned to 2.0. Amended 2026-11-28. | uv resolved 2.1.9; 2.1 keeps the 2.0-style API the plan intends. | 3, 21 |
 
 ### Open questions (decide at the named milestone)
 

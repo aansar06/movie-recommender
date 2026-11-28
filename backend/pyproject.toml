@@ -5,8 +5,10 @@ description = "FastAPI backend, recommender and weekly jobs for the movie recomm
 readme = "../README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "asyncpg>=0.32.0",
     "fastapi>=0.165.0",
     "pydantic-settings>=2.16.3",
+    "sqlalchemy[asyncio]>=2.1.9",
     "uvicorn[standard]>=0.54.0",
 ]
 
@@ -47,3 +49,6 @@ testpaths = ["tests"]
 # Lets tests `import app` without installing the backend as a package.
 pythonpath = ["."]
 addopts = "-ra --strict-markers"
+markers = [
+    "integration: needs the local Supabase database (run `supabase start` first)",
+]
