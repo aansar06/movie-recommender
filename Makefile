@@ -1,6 +1,9 @@
 # Developer commands (plan Section 17). Run from the repo root.
 
-.PHONY: api test lint format
+.PHONY: api test lint format migrate
+
+migrate: ## Apply pending migrations to the local Supabase database (needs `supabase start`)
+	supabase migration up
 
 api: ## Run the FastAPI dev server with reload on http://localhost:8000
 	cd backend && uv run uvicorn --factory app.main:create_app --reload
