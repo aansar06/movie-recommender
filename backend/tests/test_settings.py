@@ -1,21 +1,26 @@
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
 from app.core.settings import REPO_ROOT_ENV_FILE, Settings
 
 LOCAL_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+SUPABASE_URL = "http://127.0.0.1:54321"
+# Any: unpacked into Settings, whose keyword arguments have many types.
+REQUIRED: dict[str, Any] = {"database_url": LOCAL_URL, "supabase_url": SUPABASE_URL}
 
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start each test with none of the settings' variables set."""
-    for name in ("ENVIRONMENT", "DATABASE_URL", "DATABASE_CONNECT_TIMEOUT_SECONDS"):
-        monkeypatch.delenv(name, raising=False)
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
 
 
 def test_environment_defaults_to_development() -> None:
     # _env_file=None so a developer's local `.env` cannot change the result.
-    settings = Settings(_env_file=None, database_url=LOCAL_URL)
+    settings = Settings(_env_file=None, **REQUIRED)
 
     assert settings.environment == "development"
 
@@ -23,6 +28,7 @@ def test_environment_defaults_to_development() -> None:
 def test_values_are_read_from_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("DATABASE_URL", LOCAL_URL)
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
 
     settings = Settings(_env_file=None)
 
@@ -32,12 +38,17 @@ def test_values_are_read_from_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_unknown_environment_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, environment="staging", database_url=LOCAL_URL)
+        Settings(_env_file=None, environment="staging", **REQUIRED)
 
 
-def test_database_url_is_required() -> None:
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None)
+@pytest.mark.parametrize("name", ["database_url", "supabase_url"])
+def test_required_settings_have_no_default(name: str) -> None:
+    values = {key: value for key, value in REQUIRED.items() if key != name}
+
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(_env_file=None, **values)
+
+    assert [error["loc"] for error in excinfo.value.errors()] == [(name,)]
 
 
 @pytest.mark.parametrize(
@@ -49,7 +60,7 @@ def test_database_url_is_required() -> None:
     ],
 )
 def test_database_url_always_uses_asyncpg(url: str) -> None:
-    settings = Settings(_env_file=None, database_url=url)
+    settings = Settings(_env_file=None, supabase_url=SUPABASE_URL, database_url=url)
 
     assert settings.database_url == "postgresql+asyncpg://u:p@host:5432/db"
 
@@ -71,3 +82,21 @@ def test_env_example_lists_every_required_setting() -> None:
 
     assert required, "expected at least one required setting"
     assert required <= listed, f"missing from .env.example: {sorted(required - listed)}"
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:54321", "http://127.0.0.1:54321/"])
+def test_issuer_and_jwks_url_derive_from_supabase_url(url: str) -> None:
+    settings = Settings(_env_file=None, database_url=LOCAL_URL, supabase_url=url)
+
+    assert settings.jwt_issuer == "http://127.0.0.1:54321/auth/v1"
+    assert settings.jwks_url == "http://127.0.0.1:54321/auth/v1/.well-known/jwks.json"
+
+
+def test_only_es256_is_allowed_by_default() -> None:
+    assert Settings(_env_file=None, **REQUIRED).jwt_allowed_algorithms == ["ES256"]
+
+
+@pytest.mark.parametrize("algorithms", [["none"], ["HS256"], ["ES256", "hs512"], []])
+def test_unsafe_algorithms_cannot_be_configured(algorithms: list[str]) -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, jwt_allowed_algorithms=algorithms, **REQUIRED)
