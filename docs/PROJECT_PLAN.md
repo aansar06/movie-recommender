@@ -637,6 +637,7 @@ All jobs run on GitHub Actions (free and unlimited on standard runners for a pub
 | Weekly pipeline | Weekly, triggered by Google Cloud Scheduler via `workflow_dispatch` (for example Sunday night) + manual "run now" (Amended 2026-11-27, A13) | 1. Catalog ingestion (Section 7) → 2. Feature build + bundle upload → 3. Weekly evaluation of the new version, 20k users (Section 14) → version switch or rejection, then catch-up vectors (Section 8; Amended 2026-11-27, A5) → 4. Cleanup: delete bundles beyond the last 3 to 4 versions and vectors older than the previous version → 5. Out-of-catalog report (`catalog_reports`) |
 | Keep-alive | Every 2 to 3 days, triggered by Google Cloud Scheduler via `workflow_dispatch` (Amended 2026-11-27, A13) | One simple database query so the Supabase free project does not pause after 7 days of low activity |
 | CI | Every pull request and every push to `main`; pushes to other branches are covered by their pull request (Amended 2026-11-28, A28). Branch protection on `main` requires the backend and frontend jobs to pass, admins included (Amended 2026-11-28, A29) | ruff, mypy, eslint, tsc; backend and frontend tests; parity test; OpenAPI type generation check; evaluation gate on the 2k sample when recommender or feature code changes |
+| Code scanning | GitHub CodeQL default setup (no workflow file): every pull request, every push to `main`, and weekly. Not a required check (Amended 2026-11-28, A30) | CodeQL default queries on Python and JavaScript/TypeScript; alerts are triaged before merging |
 | Migrations | Merge to `main` | Apply new SQL migrations to the hosted database |
 | Deploy backend | Merge to `main` | Build the container, push to Google's registry, deploy to Cloud Run (Workload Identity Federation, no stored Google key) |
 | Deploy frontend | Vercel's GitHub integration | Merges to `main` deploy production; every pull request gets a preview link |
@@ -732,7 +733,7 @@ Keep the image small (no unused libraries) to shorten cold starts. With request-
 | Google sign-in client secret | Supabase Auth | Supabase dashboard |
 | GitHub token for triggering workflows | Google Cloud Scheduler | Google Secret Manager; long-lived, so it must be rotated (Amended 2026-11-27, A13) |
 
-Not secret: Supabase URL, anon key, API URL (Vercel environment). Locally: `.env` (ignored) + `.env.example` (committed). The repo is **public** (Confirmed); enable GitHub secret scanning and push protection.
+Not secret: Supabase URL, anon key, API URL (Vercel environment). Locally: `.env` (ignored) + `.env.example` (committed). The repo is **public** (Confirmed); enable GitHub secret scanning and push protection, and CodeQL code scanning through GitHub's default setup (Amended 2026-11-28, A30).
 
 ### Observability (Confirmed: no telemetry platform)
 
@@ -976,6 +977,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 | A27 | Node.js is pinned to 22 (`.nvmrc` and `engines: "22.x"`), the same version locally, in CI and on Vercel. Amended 2026-11-28. | The plan said only "Node.js (LTS)"; CI and Vercel need the version the code was tested on. | 17 |
 | A28 | CI runs on every pull request and on every push to `main`. Pushes to other branches are covered by their pull request. Amended 2026-11-28. | Running on every push made each PR branch run CI twice. | 16, 20 |
 | A29 | Branch protection on `main` requires the Backend and Frontend CI jobs to pass before merging. Reviews are not required, and the rule applies to admins too. Amended 2026-11-28. | Enforces A1's rule that the owner merges only once CI is green, with no override. | 16, 21 |
+| A30 | GitHub CodeQL code scanning runs through GitHub's default setup (no workflow file in the repo) on Python and JavaScript/TypeScript. It runs on pull requests, on pushes to `main`, and weekly, with the default query set. It is not a required check. Alerts are triaged before merging. Amended 2026-11-28. | Free on a public repo; catches common security bugs such as injection, unsafe deserialization and XSS that CI's lint and tests do not. | 16, 18 |
 
 ### Open questions (decide at the named milestone)
 
