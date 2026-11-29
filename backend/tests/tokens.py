@@ -5,11 +5,14 @@ published as a JWKS; these helpers make both so tests need no Auth service.
 """
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
 import jwt
+import respx
 from cryptography.hazmat.primitives.asymmetric import ec
 from jwt.algorithms import ECAlgorithm
 
@@ -60,3 +63,11 @@ def make_token(key: SigningKey, kid: str | None = None, **claim_overrides: Any) 
         algorithm="ES256",
         headers={"kid": kid or key.kid},
     )
+
+
+@contextmanager
+def mocked_jwks(*keys: SigningKey) -> Iterator[respx.Route]:
+    """Serve these keys at the local JWKS URL; yields the route to count fetches."""
+    # assert_all_called=False: requests rejected before the key lookup never fetch.
+    with respx.mock(assert_all_called=False) as mock:
+        yield mock.get(JWKS_URL).respond(json=jwks(*keys))
