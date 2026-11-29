@@ -75,7 +75,7 @@ Python backend, TypeScript/React frontend, Supabase for Postgres + Auth + Storag
 
 | Layer | Choice | Status | Why |
 | --- | --- | --- | --- |
-| Backend API | Python, FastAPI, Pydantic, pydantic-settings | Confirmed | Typed models, auto OpenAPI docs, async I/O for TMDB calls, dependency injection for auth |
+| Backend API | Python, FastAPI, Pydantic, pydantic-settings; PyJWT[crypto] for token verification (Amended 2026-11-28, A32) | Confirmed | Typed models, auto OpenAPI docs, async I/O for TMDB calls, dependency injection for auth |
 | Database access | SQLAlchemy 2.x (2.0-style API, async) + asyncpg (Amended 2026-11-28, A21) | Confirmed | Explicit, typed queries; works with pgvector; easy to test |
 | Database | Supabase Postgres + pgvector extension (exact cosine scan; HNSW index only if latency requires it; Amended 2026-11-27, A15) | Confirmed | Nearest-movie search inside the database |
 | Schema changes | Supabase CLI migrations (plain SQL files) | Confirmed | One source of truth for tables, RLS policies and extensions |
@@ -451,7 +451,7 @@ A versioned REST API under `/api/v1` with typed Pydantic schemas, one consistent
 
 ### Conventions
 
-- **Auth:** a FastAPI dependency verifies the Supabase JWT (signature against the project's signing keys/JWKS, expiry, audience) and yields `user_id`.
+- **Auth:** a FastAPI dependency verifies the Supabase JWT (signature against the project's signing keys/JWKS, expiry, audience) and yields `user_id`. ES256 only, with required claims and role (Amended 2026-11-28, A33); failure codes per A34 (Amended 2026-11-28, A34).
 - **Errors:** always `{"code": "...", "message": "..."}` with the right HTTP status.
 - **Dev-only diversity parameter:** `GET /me/recommendations?diversity=0.3` is honored only when the app runs in development mode; production ignores it and uses the configured value.
 - **TMDB caching:** search and trending results cached in memory per instance for a few minutes. Cloud Run instances are short-lived, so this is best-effort only.
@@ -614,7 +614,7 @@ Every subtask ships with tests that prove it works; integration tests run agains
 | --- | --- | --- |
 | Unit (backend) | pytest | Feature blocks and `build_vector` with tiny hand-built fixtures and known answers (for example two movies sharing only a genre have cosine = genre weight; exact-value tests use movies with every block present, Amended 2026-11-27, A6); scoring, Bayesian quality, MMR, cold start, reasons, liked-set handling |
 | API (backend) | pytest + httpx, auth dependency overridden | Every endpoint: status codes, error shape, idempotent likes, `/me` scoping, demo protections, account deletion |
-| Integration | pytest against local Supabase (`supabase start`) | Migrations apply cleanly; pgvector retrieval; cascade deletes; ingestion upserts |
+| Integration | pytest against local Supabase, with only the services CI needs (Amended 2026-11-28, A35); test users are created through the admin API (Amended 2026-11-28, A36) | Migrations apply cleanly; pgvector retrieval; cascade deletes; ingestion upserts |
 | External APIs | respx | TMDB mocked, including 404, 429 and thin-data movies (no keywords, no director, no overview) |
 | Storage | In-memory fake behind the storage interface | Bundle upload/download, lazy load, version checks |
 | Parity (required) | pytest in CI | Same movies' vectors via the weekly-job path and the API path are identical |
@@ -886,7 +886,7 @@ The owner approved every proposed default on 2026-11-13, so they are all Confirm
 
 ### Approved defaults (Confirmed on 2026-11-13)
 
-- Backend libraries: FastAPI, Pydantic, SQLAlchemy 2.x (2.0-style API) async + asyncpg (Amended 2026-11-28, A21), Supabase CLI migrations, uv/ruff/mypy
+- Backend libraries: FastAPI, Pydantic, SQLAlchemy 2.x (2.0-style API) async + asyncpg (Amended 2026-11-28, A21), PyJWT[crypto] (Amended 2026-11-28, A32), Supabase CLI migrations, uv/ruff/mypy
 - Frontend libraries: Vite, React Router, supabase-js (auth only), openapi-typescript, lucide-react, Recharts
 - Backend-mediated data access with RLS as defense in depth; recommendations computed on request
 - API endpoint list and conventions (Section 11), including the demo session implementation
@@ -979,6 +979,11 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 | A29 | Branch protection on `main` requires the Backend and Frontend CI jobs to pass before merging. Reviews are not required, and the rule applies to admins too. Amended 2026-11-28. | Enforces A1's rule that the owner merges only once CI is green, with no override. | 16, 21 |
 | A30 | GitHub CodeQL code scanning runs through GitHub's default setup (no workflow file in the repo) on Python and JavaScript/TypeScript. It runs on pull requests, on pushes to `main`, and weekly, with the default query set. It is not a required check. Alerts are triaged before merging. Amended 2026-11-28. | Free on a public repo; catches common security bugs such as injection, unsafe deserialization and XSS that CI's lint and tests do not. | 16, 18 |
 | A31 | Replaces A1. Claude proposes a group of related subtasks from one milestone, and the owner approves each group; the owner may ask to split a proposed group. Each subtask is tested locally (`make test`, `make lint`) and approved by the owner before it is committed, with one commit per subtask. A group has one branch (named like `m1/clean-checkout`) and one PR. **Default:** commit each subtask locally, push the group once, then open the PR. **Risky or unfamiliar groups:** open a draft PR after the first subtask and push after each one, so CI checks every subtask, then mark the PR ready at the end. Each group proposal says which of the two Claude recommends. Claude may push a group's branch at any time as a backup, since that runs no CI until a PR exists; the two modes differ only in when the PR is opened. A fix to an already-committed subtask gets its own commit naming the subtask; no force pushes. Plan amendments get their own commits. Each group PR's description lists its subtasks with their commits and any open CodeQL alerts. The owner merges with a merge commit, never a squash, once CI is green, so each subtask stays its own commit on `main`; the repo allows only merge commits. CI triggers are unchanged from A28. Amended 2026-11-28. | One PR per subtask cost a full CI run and a merge for every small step. Grouping cuts that, while per-subtask approval and commits keep each change reviewable and traceable. | 1, 15, 16, 19 |
+| A32 | The API verifies Supabase access tokens with PyJWT and its `crypto` extra. The JWKS is fetched with httpx's async client (timeout from settings, `jwks_fetch_timeout_seconds`, default 5) and cached by the API; PyJWT only parses the keys and verifies tokens. `PyJWKClient` is not used, because its fetch is synchronous and would block the event loop. Amended 2026-11-28. | The plan named no JWT library. PyJWT is the most widely used Python JWT library and supports ES256; fetching with httpx keeps every network call async and lets tests mock the JWKS with respx. | 3, 11, 21 |
+| A33 | Token verification rules. **Algorithms:** only those listed in settings, default ES256 only; the token header's `alg` is never trusted, so `none` and HS256 tokens are rejected. **Required claims:** `exp`, `iat`, `sub`, `aud` and `iss` must be present, with `aud` = `authenticated`, `iss` = the project's `<SUPABASE_URL>/auth/v1`, and `role` = `authenticated`. **Clock skew:** expiry and issued-at checks allow a leeway set in settings. **Unknown `kid`:** the JWKS is fetched again once before the token is rejected, with refetches spaced by a minimum interval set in settings. **Logging:** tokens are never logged. Amended 2026-11-28. | Taking the algorithm from the token header is a classic JWT attack. The `role` check rejects anon and service-role tokens. The rate-limited refetch picks up rotated keys without letting forged `kid`s hammer the Auth service. | 11, 13 |
+| A34 | Auth failures: 401 `not_authenticated` when no bearer token is sent, including an `Authorization` header with a scheme other than `Bearer`; 401 `invalid_token` for any token that fails verification, without saying which check failed; 503 `auth_unavailable` only when the signing keys cannot be fetched and no usable keys are cached. If a refresh fails while valid cached keys exist, the API keeps using them. Every 401 includes `WWW-Authenticate: Bearer`. Amended 2026-11-28. | Distinct codes let the frontend react correctly, and an Auth outage is not blamed on the user or allowed to break sign-ins that cached keys can still verify. A vague `invalid_token` gives attackers nothing; the header follows RFC 6750. | 11 |
+| A35 | CI starts local Supabase with only Postgres, Auth and the API gateway in front of Auth. Studio, Storage, Realtime, the test inbox and other unneeded services are excluded, and are added when a milestone needs them (Storage in Milestone 3). Amended 2026-11-28. | Integration tests now need real Auth tokens, but starting the full stack would slow every CI run. | 15, 16 |
+| A36 | Integration tests that need a user create it through the local Auth admin API, already confirmed, never through public sign-up. Amended 2026-11-28. | Tests stay fast and deterministic, with no dependence on email confirmation settings or the test inbox. | 15 |
 
 ### Open questions (decide at the named milestone)
 
@@ -986,7 +991,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 - M3: rule for cutting the union of the three discover lists to about 10k ids.
 - M7: retention for `rec_impressions`; whether cold-start lists are logged; the Home "For You" row threshold (1 like or 3 usable likes).
 - M8: how the CI baseline stays comparable when the snapshot changes weekly; what CI does if the snapshot cache has been evicted (GitHub drops caches unused for 7 days).
-- M9: database connection path from Cloud Run and Actions (pooler mode and asyncpg prepared statements); Artifact Registry free storage versus image size; the credential Cloud Scheduler uses to call GitHub (a new long-lived token to store and rotate).
+- M9: database connection path from Cloud Run and Actions (pooler mode and asyncpg prepared statements); Artifact Registry free storage versus image size; the credential Cloud Scheduler uses to call GitHub (a new long-lived token to store and rotate); confirm the hosted Supabase project signs tokens with asymmetric JWT signing keys (ES256, published in its JWKS), and migrate it off the legacy HS256 secret before the API goes live if not, because A33 accepts only ES256.
 
 ### Glossary
 

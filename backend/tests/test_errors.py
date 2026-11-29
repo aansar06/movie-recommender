@@ -3,7 +3,7 @@
 import pytest
 from fastapi import FastAPI
 
-from app.core.errors import code_for_status
+from app.core.errors import AppError, code_for_status
 from app.main import create_app
 from tests.conftest import api_client, make_settings
 
@@ -11,7 +11,7 @@ pytestmark = pytest.mark.anyio
 
 
 def app_with_test_routes() -> FastAPI:
-    """The real app plus two routes that exist only to trigger errors."""
+    """The real app plus routes that exist only to trigger errors."""
     app = create_app(make_settings())
 
     @app.get("/test/needs-int")
@@ -21,6 +21,10 @@ def app_with_test_routes() -> FastAPI:
     @app.get("/test/crash")
     async def crash() -> None:
         raise RuntimeError("secret internal detail")
+
+    @app.get("/test/app-error")
+    async def app_error() -> None:
+        raise AppError(418, "teapot", "Short and stout.", headers={"X-Extra": "yes"})
 
     return app
 
@@ -65,3 +69,12 @@ async def test_unexpected_error_returns_500_without_leaking_details() -> None:
 )
 def test_code_for_status(status_code: int, expected: str) -> None:
     assert code_for_status(status_code) == expected
+
+
+async def test_app_error_uses_error_shape_and_keeps_its_headers() -> None:
+    async with api_client(app_with_test_routes()) as client:
+        response = await client.get("/test/app-error")
+
+    assert response.status_code == 418
+    assert response.json() == {"code": "teapot", "message": "Short and stout."}
+    assert response.headers["X-Extra"] == "yes"

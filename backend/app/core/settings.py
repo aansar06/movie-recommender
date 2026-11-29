@@ -35,6 +35,24 @@ class Settings(BaseSettings):
     # asyncpg waits 60 seconds by default; a health check should fail fast instead.
     database_connect_timeout_seconds: float = 5.0
 
+    # Supabase project URL, e.g. http://127.0.0.1:54321 locally. Required: the
+    # token issuer and the signing-key URL are derived from it, so they cannot
+    # drift apart (plan Section 11, A33).
+    supabase_url: str
+
+    # Access-token verification (plan Section 21, A32-A34).
+    # Only these algorithms are accepted; the token header never chooses one.
+    jwt_allowed_algorithms: list[str] = ["ES256"]
+    jwt_audience: str = "authenticated"
+    # Tolerated clock difference between Supabase Auth and this server.
+    jwt_leeway_seconds: float = 30.0
+    # How long fetched signing keys are used before they are refreshed.
+    jwks_cache_seconds: float = 600.0
+    # Minimum gap between signing-key fetches, so tokens with made-up key ids
+    # (or an Auth outage) cannot make the API hammer the Auth service.
+    jwks_min_refetch_seconds: float = 30.0
+    jwks_fetch_timeout_seconds: float = 5.0
+
     @field_validator("database_url")
     @classmethod
     def use_asyncpg_driver(cls, value: str) -> str:
@@ -47,6 +65,36 @@ class Settings(BaseSettings):
             if value.startswith(prefix):
                 return "postgresql+asyncpg://" + value.removeprefix(prefix)
         return value
+
+    @field_validator("supabase_url")
+    @classmethod
+    def strip_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
+    @field_validator("jwt_allowed_algorithms")
+    @classmethod
+    def only_asymmetric_algorithms(cls, value: list[str]) -> list[str]:
+        """Refuse "none" and shared-secret (HS*) algorithms even if configured.
+
+        Supabase's signing keys are public, so accepting HS256 would let anyone
+        who has the public key forge tokens (the classic algorithm-confusion attack).
+        """
+        if not value:
+            raise ValueError("at least one algorithm is required")
+        unsafe = [alg for alg in value if alg.lower() == "none" or alg.upper().startswith("HS")]
+        if unsafe:
+            raise ValueError(f"only asymmetric algorithms are allowed, got {unsafe}")
+        return value
+
+    @property
+    def jwt_issuer(self) -> str:
+        """The `iss` claim Supabase Auth puts in its access tokens."""
+        return f"{self.supabase_url}/auth/v1"
+
+    @property
+    def jwks_url(self) -> str:
+        """Where Supabase Auth publishes its public signing keys."""
+        return f"{self.jwt_issuer}/.well-known/jwks.json"
 
 
 @lru_cache
