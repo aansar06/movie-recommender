@@ -54,10 +54,24 @@ jobs:
         with:
           version: 3.1.0 # same Supabase CLI as local development
 
-      # Integration tests need only Postgres for now, so start just the
-      # database (it applies supabase/migrations/) rather than the full stack.
-      - name: Start local Supabase database
-        run: supabase db start
+      # Integration tests need Postgres (migrations are applied on start) and
+      # real Auth tokens, so start only Postgres, Auth (gotrue) and the API
+      # gateway in front of it (kong). Add services here when a milestone needs
+      # them, e.g. storage-api in Milestone 3 (plan Section 21, A35).
+      - name: Start local Supabase (Postgres, Auth, gateway)
+        run: >-
+          supabase start
+          --exclude realtime,storage-api,imgproxy,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      # Fail here, with a clear message, if Auth is not serving what the API
+      # needs: a health response and at least one ES256 signing key (A33).
+      - name: Check Auth is reachable
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
+            http://127.0.0.1:54321/auth/v1/health
+          echo
+          curl --fail --silent --show-error http://127.0.0.1:54321/auth/v1/.well-known/jwks.json \
+            | jq --exit-status '[.keys[] | select(.alg == "ES256")] | length > 0'
 
       - name: Test
         run: make test-backend
