@@ -624,7 +624,7 @@ Every subtask ships with tests that prove it works; integration tests run agains
 
 ### Rules
 
-- A subtask is not done until its tests pass locally and in CI.
+- A subtask is not done until its tests pass locally and CI is green on its group's PR (Amended 2026-11-28, A31).
 - Use deterministic fixtures and fixed random seeds; no live network calls in tests.
 - Add a regression test for every bug fixed.
 
@@ -787,7 +787,7 @@ movie-recommender/       # (Amended 2026-11-27, A8)
 - Python: type hints everywhere, ruff for lint and format, mypy clean. TypeScript: strict mode, eslint, no `any` without a reason.
 - Layering: routers → services → repositories; no SQL in routers, no HTTP concerns in services.
 - All tunable numbers (block weights, 0.85/0.15, m, λ, candidate count, cold-start threshold, cast count, sample sizes) live in settings, never as literals in code.
-- Small, focused commits with descriptive messages; one subtask per commit where practical.
+- Small, focused commits with descriptive messages; one commit per subtask; PRs are merged with a merge commit, never squashed (Amended 2026-11-28, A31).
 - Comments explain why, not what. Non-obvious decisions reference the section of this document.
 - No secrets, keys or MovieLens data in the repo; `.env` is ignored.
 
@@ -948,7 +948,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 
 | # | Decision | Reason | Sections affected |
 | --- | --- | --- | --- |
-| A1 | Work reaches `main` through one short branch and one PR per subtask; CI must be green before the owner merges. | The plan required CI per subtask but named no workflow. | 1, 16, 19 |
+| A1 | Work reaches `main` through one short branch and one PR per subtask; CI must be green before the owner merges. Superseded 2026-11-28 by A31. | The plan required CI per subtask but named no workflow. | 1, 16, 19 |
 | A2 | Milestone 2 builds the demo session, password/email reset and protections without likes. The demo's preset likes and the account-deletion cascade test move to Milestone 5. | `movies` and `likes` do not exist until Milestones 3 and 5. | 13, 20 |
 | A3 | The genre, language and decade lists are fixed lists in settings, not refit weekly. Only the keyword and people TF-IDF + SVD are fitted. The vector dimension D is therefore constant; changing a list is a deliberate migration. | A fitted list could change D and break the `vector(D)` column. | 6, 8 |
 | A4 | The weekly job uploads the fitted-pieces bundle before a version can become active. | Activating first left a window where the API saw an active version with no bundle. | 8, 16 |
@@ -978,6 +978,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 | A28 | CI runs on every pull request and on every push to `main`. Pushes to other branches are covered by their pull request. Amended 2026-11-28. | Running on every push made each PR branch run CI twice. | 16, 20 |
 | A29 | Branch protection on `main` requires the Backend and Frontend CI jobs to pass before merging. Reviews are not required, and the rule applies to admins too. Amended 2026-11-28. | Enforces A1's rule that the owner merges only once CI is green, with no override. | 16, 21 |
 | A30 | GitHub CodeQL code scanning runs through GitHub's default setup (no workflow file in the repo) on Python and JavaScript/TypeScript. It runs on pull requests, on pushes to `main`, and weekly, with the default query set. It is not a required check. Alerts are triaged before merging. Amended 2026-11-28. | Free on a public repo; catches common security bugs such as injection, unsafe deserialization and XSS that CI's lint and tests do not. | 16, 18 |
+| A31 | Replaces A1. Claude proposes a group of related subtasks from one milestone, and the owner approves each group; the owner may ask to split a proposed group. Each subtask is tested locally (`make test`, `make lint`) and approved by the owner before it is committed, with one commit per subtask. A group has one branch (named like `m1/clean-checkout`) and one PR. **Default:** commit each subtask locally, push the group once, then open the PR. **Risky or unfamiliar groups:** open a draft PR after the first subtask and push after each one, so CI checks every subtask, then mark the PR ready at the end. Each group proposal says which of the two Claude recommends. Claude may push a group's branch at any time as a backup, since that runs no CI until a PR exists; the two modes differ only in when the PR is opened. A fix to an already-committed subtask gets its own commit naming the subtask; no force pushes. Plan amendments get their own commits. Each group PR's description lists its subtasks with their commits and any open CodeQL alerts. The owner merges with a merge commit, never a squash, once CI is green, so each subtask stays its own commit on `main`; the repo allows only merge commits. CI triggers are unchanged from A28. Amended 2026-11-28. | One PR per subtask cost a full CI run and a merge for every small step. Grouping cuts that, while per-subtask approval and commits keep each change reviewable and traceable. | 1, 15, 16, 19 |
 
 ### Open questions (decide at the named milestone)
 

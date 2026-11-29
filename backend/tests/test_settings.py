@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.core.settings import Settings
+from app.core.settings import REPO_ROOT_ENV_FILE, Settings
 
 LOCAL_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
@@ -52,3 +52,22 @@ def test_database_url_always_uses_asyncpg(url: str) -> None:
     settings = Settings(_env_file=None, database_url=url)
 
     assert settings.database_url == "postgresql+asyncpg://u:p@host:5432/db"
+
+
+def test_env_example_lists_every_required_setting() -> None:
+    """A fresh clone is set up by copying `.env.example` (plan Section 17).
+
+    A required setting missing from it would only surface as a startup error.
+    """
+    env_example = REPO_ROOT_ENV_FILE.with_name(".env.example").read_text(encoding="utf-8")
+    listed = {
+        line.split("=", 1)[0].strip()
+        for line in env_example.splitlines()
+        if "=" in line and not line.lstrip().startswith("#")
+    }
+    required = {
+        name.upper() for name, field in Settings.model_fields.items() if field.is_required()
+    }
+
+    assert required, "expected at least one required setting"
+    assert required <= listed, f"missing from .env.example: {sorted(required - listed)}"
