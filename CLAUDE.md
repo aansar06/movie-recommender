@@ -11,15 +11,20 @@ Full-stack movie recommendation app: FastAPI backend, React SPA, Supabase (Postg
 - If something is not covered by the plan, ask. Do not invent requirements.
 - Propose any new decision or plan amendment and wait for approval before writing it.
 - Build in milestone order (Section 20). One subtask at a time: implement, test, verify, then wait for the owner's confirmation.
-- Every subtask ships with tests. It is not done until they pass locally and in CI.
+- Every subtask ships with tests. It is not done until they pass locally and CI is green on its group's PR.
 - Never commit secrets, `.env` files, MovieLens data or real TMDB data. Only the synthetic fixture is committed.
 - Prefer clear, conventional, well-named code over clever code. Comments explain why, and cite the plan section for non-obvious choices.
 
 ## Workflow
 
-- One short branch and one PR per subtask. Never commit to `main` directly.
-- Commit only after the owner approves the subtask. The owner merges once CI is green.
-- Never push, merge, or change GitHub settings without asking.
+- Propose a group of related subtasks from one milestone, and say which push mode you recommend. Wait for the owner to approve the group; the owner may ask to split it.
+- Each group gets one branch (named like `m1/clean-checkout`) and one PR. Never commit to `main` directly.
+- Commit each subtask only after the owner approves it, with one commit per subtask. Plan amendments get their own commits.
+- Default push mode: push the group once, after its last subtask is committed, then open the PR. For risky or unfamiliar groups: open a draft PR after the first subtask and push after each one, then mark it ready at the end. The branch may be pushed at any time as a backup; no CI runs until a PR exists.
+- A fix to an already-committed subtask gets its own commit naming the subtask. Never force push.
+- Each group PR's description lists its subtasks with their commits and any open CodeQL alerts.
+- The owner merges with a merge commit, never a squash, once CI is green.
+- Never push, merge, or change GitHub settings without asking, except pushing a group's branch as a backup (A31). Opening a PR still needs the owner's OK.
 - Add a regression test for every bug fixed.
 
 ## Stack
