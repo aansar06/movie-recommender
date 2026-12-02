@@ -22,6 +22,9 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         # The shared `.env` also holds frontend and Supabase variables; ignore them.
         extra="ignore",
+        # A blank line copied from `.env.example` (e.g. `CORS_ALLOWED_ORIGINS=`)
+        # means "not set": use the default, or fail if the setting is required.
+        env_ignore_empty=True,
     )
 
     # Controls development-only behavior later, such as the dev diversity
@@ -52,6 +55,11 @@ class Settings(BaseSettings):
     # (or an Auth outage) cannot make the API hammer the Auth service.
     jwks_min_refetch_seconds: float = 30.0
     jwks_fetch_timeout_seconds: float = 5.0
+
+    # Browser origins allowed to call the API (plan Section 11, A41). Empty by
+    # default, so a missing setting blocks cross-origin calls rather than opening
+    # them. In `.env`, a JSON list: ["http://localhost:5173"].
+    cors_allowed_origins: list[str] = []
 
     @field_validator("database_url")
     @classmethod
@@ -85,6 +93,18 @@ class Settings(BaseSettings):
         if unsafe:
             raise ValueError(f"only asymmetric algorithms are allowed, got {unsafe}")
         return value
+
+    @field_validator("cors_allowed_origins")
+    @classmethod
+    def exact_origins_only(cls, value: list[str]) -> list[str]:
+        """Origins are compared exactly, so normalise and refuse the wildcard.
+
+        A browser's Origin header never ends in "/", so "http://localhost:5173/"
+        would silently match nothing. "*" would allow every site.
+        """
+        if "*" in value:
+            raise ValueError('"*" is not allowed; list each origin')
+        return [origin.rstrip("/") for origin in value]
 
     @property
     def jwt_issuer(self) -> str:
