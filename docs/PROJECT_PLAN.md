@@ -87,7 +87,7 @@ Python backend, TypeScript/React frontend, Supabase for Postgres + Auth + Storag
 | Frontend | React + TypeScript (pinned to 6.0.x; Amended 2026-11-28, A23) + Vite + React Router (library/SPA mode) | Confirmed | SPA; no SSR needed for a logged-in app |
 | Frontend data | TanStack Query | Confirmed | Optimistic likes and hash-keyed recommendation caching |
 | Frontend auth | supabase-js (auth only) | Confirmed | Login flows only; data goes through the API |
-| API types | openapi-typescript generated from FastAPI's schema | Confirmed | Frontend and backend types cannot drift |
+| API types | openapi-typescript generated from FastAPI's schema; calls through openapi-fetch (Amended 2026-12-02, A37) | Confirmed | Frontend and backend types cannot drift |
 | Styling | Tailwind CSS + shadcn/ui, built on Base UI (Amended 2026-11-28, A22) | Confirmed | Owned, restylable components |
 | Icons | lucide-react | Confirmed | Pairs with shadcn/ui |
 | Charts (dev view, if needed) | Recharts | Confirmed | Only if a chart is needed |
@@ -455,9 +455,9 @@ A versioned REST API under `/api/v1` with typed Pydantic schemas, one consistent
 - **Errors:** always `{"code": "...", "message": "..."}` with the right HTTP status.
 - **Dev-only diversity parameter:** `GET /me/recommendations?diversity=0.3` is honored only when the app runs in development mode; production ignores it and uses the configured value.
 - **TMDB caching:** search and trending results cached in memory per instance for a few minutes. Cloud Run instances are short-lived, so this is best-effort only.
-- **CORS:** only the Vercel frontend origin (and localhost in development). Preview deployment URLs may also need allowing; decide when setting up Vercel.
+- **CORS:** only the Vercel frontend origin (and localhost in development). Preview deployment URLs may also need allowing; decide when setting up Vercel. Origins come from settings (empty by default); methods GET, POST, PUT, DELETE; headers Authorization and Content-Type; no credentials (Amended 2026-12-02, A41).
 - **Rate limiting:** a simple per-IP limit on the unauthenticated endpoints, including `POST /demo/session`. The limits are settings (Amended 2026-11-27, A17).
-- **Types:** the frontend's TypeScript API types are generated from FastAPI's OpenAPI schema (openapi-typescript), regenerated in CI.
+- **Types:** the frontend's TypeScript API types are generated from FastAPI's OpenAPI schema (openapi-typescript), regenerated in CI. The generated file is committed and CI fails if regenerating it changes it (Amended 2026-12-02, A38).
 - **Layering:** routers (HTTP only) → services (business logic) → repositories (database queries). Each layer is testable alone.
 
 ## 12. Frontend
@@ -491,6 +491,7 @@ A React + TypeScript SPA on Vercel with a distinctive movie-app look built from 
 - **Liked:** grid, newest first, unlike in place (optimistic).
 - **For You:** 10 cards, each with its "Because you liked X" reason; under 3 usable likes, show popular picks plus a prompt to like a few more.
 - **Auth:** Google sign-in as the primary button; email/password as the secondary option; after email sign-up, a notice to confirm the address that also says to check the spam folder; "Try the demo" button.
+- **Session and redirects:** a rejected token is refreshed once before signing out, and an Auth outage never signs out (Amended 2026-12-02, A40); after sign-in, users return only to same-origin paths (Amended 2026-12-02, A42).
 - **Settings:** delete account with a confirmation step (hidden for the demo account).
 - **Footer and About:** TMDB logo and notice (Section 5).
 
@@ -675,6 +676,7 @@ Git, Docker Desktop, Python 3.12 (pinned via uv; Amended 2026-11-27, A20), uv, N
 
 - A `.env` file on the owner's machine, ignored by Git, holds local secrets.
 - A committed `.env.example` lists every variable name with no values.
+- One repo-root `.env` serves both the backend and the frontend; only `VITE_` variables reach the browser, and the build fails if one looks like a secret (Amended 2026-12-02, A39).
 - Local Google sign-in needs a local OAuth configuration; email/password with the local test inbox works out of the box.
 
 ### Working with Claude Code
@@ -733,7 +735,7 @@ Keep the image small (no unused libraries) to shorten cold starts. With request-
 | Google sign-in client secret | Supabase Auth | Supabase dashboard |
 | GitHub token for triggering workflows | Google Cloud Scheduler | Google Secret Manager; long-lived, so it must be rotated (Amended 2026-11-27, A13) |
 
-Not secret: Supabase URL, anon key, API URL (Vercel environment). Locally: `.env` (ignored) + `.env.example` (committed). The repo is **public** (Confirmed); enable GitHub secret scanning and push protection, and CodeQL code scanning through GitHub's default setup (Amended 2026-11-28, A30).
+Not secret: Supabase URL, publishable key (replaces the anon key; Amended 2026-12-02, A39), API URL (Vercel environment). Locally: `.env` (ignored) + `.env.example` (committed). The repo is **public** (Confirmed); enable GitHub secret scanning and push protection, and CodeQL code scanning through GitHub's default setup (Amended 2026-11-28, A30).
 
 ### Observability (Confirmed: no telemetry platform)
 
@@ -887,7 +889,7 @@ The owner approved every proposed default on 2026-11-13, so they are all Confirm
 ### Approved defaults (Confirmed on 2026-11-13)
 
 - Backend libraries: FastAPI, Pydantic, SQLAlchemy 2.x (2.0-style API) async + asyncpg (Amended 2026-11-28, A21), PyJWT[crypto] (Amended 2026-11-28, A32), Supabase CLI migrations, uv/ruff/mypy
-- Frontend libraries: Vite, React Router, supabase-js (auth only), openapi-typescript, lucide-react, Recharts
+- Frontend libraries: Vite, React Router, supabase-js (auth only), openapi-typescript, openapi-fetch (Amended 2026-12-02, A37), lucide-react, Recharts
 - Backend-mediated data access with RLS as defense in depth; recommendations computed on request
 - API endpoint list and conventions (Section 11), including the demo session implementation
 - Exact table columns (Section 6); HNSW index vs exact scan
@@ -984,6 +986,12 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 | A34 | Auth failures: 401 `not_authenticated` when no bearer token is sent, including an `Authorization` header with a scheme other than `Bearer`; 401 `invalid_token` for any token that fails verification, without saying which check failed; 503 `auth_unavailable` only when the signing keys cannot be fetched and no usable keys are cached. If a refresh fails while valid cached keys exist, the API keeps using them. Every 401 includes `WWW-Authenticate: Bearer`. Amended 2026-11-28. | Distinct codes let the frontend react correctly, and an Auth outage is not blamed on the user or allowed to break sign-ins that cached keys can still verify. A vague `invalid_token` gives attackers nothing; the header follows RFC 6750. | 11 |
 | A35 | CI starts local Supabase with only Postgres, Auth and the API gateway in front of Auth. Studio, Storage, Realtime, the test inbox and other unneeded services are excluded, and are added when a milestone needs them (Storage in Milestone 3). Amended 2026-11-28. | Integration tests now need real Auth tokens, but starting the full stack would slow every CI run. | 15, 16 |
 | A36 | Integration tests that need a user create it through the local Auth admin API, already confirmed, never through public sign-up. Amended 2026-11-28. | Tests stay fast and deterministic, with no dependence on email confirmation settings or the test inbox. | 15 |
+| A37 | The frontend calls the API through `openapi-fetch`, typed by the generated `openapi-typescript` types. Amended 2026-12-02. | Request and response types come straight from the generated file, so frontend calls cannot drift from the API; it is small and from the same author as `openapi-typescript`. | 3, 11, 21 |
+| A38 | The generated API types are committed at `frontend/src/api/schema.d.ts`. A script produces them from FastAPI's OpenAPI schema without starting a server. CI regenerates them and fails if the result differs from the committed file. Amended 2026-12-02. | API changes show up in review diffs, and the frontend builds without Python. The CI check is how "regenerated in CI" is enforced. | 11, 16 |
+| A39 | The backend and frontend share one repo-root `.env` (Vite's `envDir` points at the repo root); only `VITE_`-prefixed variables reach the browser. Frontend variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (Supabase's publishable key does the job of the anon key the plan names) and `VITE_API_URL`. `npm run build` and `npm run dev` fail if any `VITE_` value looks like a secret: it contains `sb_secret_`, or it is a JWT whose `role` is `service_role`. Amended 2026-12-02. | One file is simpler to set up. Anything in a `VITE_` variable ships to every visitor, so a secret placed there by mistake must stop the build rather than be published. | 12, 17, 18 |
+| A40 | When the API rejects a token: on 401 `invalid_token` the client refreshes the Supabase session once and retries the request once, and concurrent 401s share a single refresh. If the refresh fails or the retry is also rejected, the user is signed out and sent to `/login`. 401 `not_authenticated` is not retried. 503 `auth_unavailable` never signs the user out; it is shown as a temporary error. Amended 2026-12-02. | An expired access token usually just needs a refresh; sharing one refresh avoids a burst of refresh calls. An Auth outage is not the user's fault and must not end their session. | 12 |
+| A41 | CORS: allowed origins come from the `cors_allowed_origins` setting, empty by default; the local `.env` lists `http://localhost:5173` and `http://127.0.0.1:5173`. Methods `GET`, `POST`, `PUT` and `DELETE` are allowed, and preflight `OPTIONS` requests are answered by the middleware. Headers `Authorization` and `Content-Type` are allowed; credentials (cookies) are not, because the token travels in the `Authorization` header. Whether Vercel preview URLs are allowed stays Deferred. Amended 2026-12-02. | Allows only what the API uses. An empty default means a missing setting blocks cross-origin calls rather than opening them. | 11 |
+| A42 | Signed-out users on a protected page are sent to `/login?next=<path>`. After sign-in, `next` is parsed with `new URL(next, window.location.origin)` and followed only if the result's origin equals the app's origin; the app then navigates to its path, query and hash. Anything else, including a missing or unparsable value, goes to `/`. Because the browser's own URL parser decides, this also covers `//host`, `/\host`, `javascript:` URLs, encoded forms such as `/%2F%2Fevil.com` (which stays an internal path), and tab or newline tricks (which the parser strips). Amended 2026-12-02. | Prevents open redirects, where a crafted link sends users to another site after sign-in. Parsing is more reliable than pattern-matching the string. | 12 |
 
 ### Open questions (decide at the named milestone)
 
