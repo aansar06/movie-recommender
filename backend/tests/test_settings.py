@@ -100,3 +100,33 @@ def test_only_es256_is_allowed_by_default() -> None:
 def test_unsafe_algorithms_cannot_be_configured(algorithms: list[str]) -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, jwt_allowed_algorithms=algorithms, **REQUIRED)
+
+
+def test_cors_origins_default_to_none() -> None:
+    assert Settings(_env_file=None, **REQUIRED).cors_allowed_origins == []
+
+
+def test_cors_origins_are_read_as_a_json_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "CORS_ALLOWED_ORIGINS", '["http://localhost:5173/", "http://127.0.0.1:5173"]'
+    )
+
+    settings = Settings(_env_file=None, **REQUIRED)
+
+    # Trailing slash removed: a browser's Origin header never has one.
+    assert settings.cors_allowed_origins == ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+def test_cors_wildcard_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, cors_allowed_origins=["*"], **REQUIRED)
+
+
+def test_blank_values_copied_from_env_example_mean_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
+    monkeypatch.setenv("ENVIRONMENT", "")
+
+    settings = Settings(_env_file=None, **REQUIRED)
+
+    assert settings.cors_allowed_origins == []
+    assert settings.environment == "development"
