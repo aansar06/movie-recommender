@@ -466,7 +466,7 @@ A React + TypeScript SPA on Vercel with a distinctive movie-app look built from 
 
 ### Routes
 
-`/` Home · `/movie/:id` Movie detail · `/liked` Liked · `/for-you` For You · `/login`, `/signup`, `/reset-password` · `/settings` · `/about` · `/dev/compare` (development builds only).
+`/` Home · `/movie/:id` Movie detail · `/liked` Liked · `/for-you` For You · `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/auth/callback` (Amended 2026-12-17, A44) · `/settings` · `/about` · `/dev/compare` (development builds only).
 
 ### Instant likes (Confirmed)
 
@@ -490,7 +490,7 @@ A React + TypeScript SPA on Vercel with a distinctive movie-app look built from 
 - **Movie detail:** poster, overview, genres, cast, like button, "More like this".
 - **Liked:** grid, newest first, unlike in place (optimistic).
 - **For You:** 10 cards, each with its "Because you liked X" reason; under 3 usable likes, show popular picks plus a prompt to like a few more.
-- **Auth:** Google sign-in as the primary button; email/password as the secondary option; after email sign-up, a notice to confirm the address that also says to check the spam folder; "Try the demo" button.
+- **Auth:** Google sign-in as the primary button; email/password as the secondary option; after email sign-up, a notice to confirm the address that also says to check the spam folder, shown in place on `/signup` (Amended 2026-12-17, A44); "Try the demo" button. Until Milestone 4, a minimal placeholder header holds Sign in / Sign up or the user's email and Sign out (Amended 2026-12-17, A47).
 - **Session and redirects:** a rejected token is refreshed once before signing out, and an Auth outage never signs out (Amended 2026-12-02, A40); after sign-in, users return only to same-origin paths (Amended 2026-12-02, A42).
 - **Settings:** delete account with a confirmation step (hidden for the demo account).
 - **Footer and About:** TMDB logo and notice (Section 5).
@@ -515,11 +515,13 @@ Supabase Auth handles every auth flow; the only extra piece is an outside email 
 | Method | Details |
 | --- | --- |
 | Google sign-in (primary) | Supabase's Google provider with an OAuth client created in the owner's Google Cloud project. No emails involved. |
-| Email + password (secondary) | `supabase.auth.signUp`; **email confirmation on**: the user confirms their address once, at first sign-up. |
-| Forgot / reset password | `supabase.auth.resetPasswordForEmail` sends the link; the reset page calls `supabase.auth.updateUser` with the new password. |
+| Email + password (secondary) | `supabase.auth.signUp`; **email confirmation on**: the user confirms their address once, at first sign-up. Passwords need at least 8 characters, no complexity rules (Amended 2026-12-17, A46). |
+| Forgot / reset password | `supabase.auth.resetPasswordForEmail` sends the link; the reset page calls `supabase.auth.updateUser` with the new password. Links use PKCE and are finished at `/auth/callback`; the user opens the link on the same device (Amended 2026-12-17, A45). |
 | Demo account | "Try the demo" button for interviewers (below). |
 
 The browser holds the Supabase session (supabase-js refreshes it) and sends the access token as `Authorization: Bearer` on API calls. The API verifies it and never sees passwords.
+
+Auth screens never reveal whether an email has an account; the one accepted exception is the "email not confirmed" message, which appears only after the correct password (Amended 2026-12-17, A49).
 
 ### Email delivery
 
@@ -812,7 +814,7 @@ Eleven milestones, each building on the previous ones. Break every milestone int
 - API JWT verification dependency; a protected `/me` test route.
 - Demo account: `POST /demo/session`, email and password reset on each click, protections. Preset likes move to Milestone 5 (Amended 2026-11-27, A2).
 - Delete account (`DELETE /me`, confirmation UI). The cascade test moves to Milestone 5 (Amended 2026-11-27, A2).
-- **Done when:** each flow works end to end locally; API tests cover auth failures, demo protections and deletion.
+- **Done when:** each flow works end to end locally, verified manually (Amended 2026-12-17, A50); API tests cover auth failures, demo protections and deletion.
 
 ### Milestone 3: Movie catalog
 
@@ -993,14 +995,22 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 | A41 | CORS: allowed origins come from the `cors_allowed_origins` setting, empty by default; the local `.env` lists `http://localhost:5173` and `http://127.0.0.1:5173`. Methods `GET`, `POST`, `PUT` and `DELETE` are allowed, and preflight `OPTIONS` requests are answered by the middleware. Headers `Authorization` and `Content-Type` are allowed; credentials (cookies) are not, because the token travels in the `Authorization` header. Whether Vercel preview URLs are allowed stays Deferred. Amended 2026-12-02. | Allows only what the API uses. An empty default means a missing setting blocks cross-origin calls rather than opening them. | 11 |
 | A42 | Signed-out users on a protected page are sent to `/login?next=<path>`. After sign-in, `next` is parsed with `new URL(next, window.location.origin)` and followed only if the result's origin equals the app's origin; the app then navigates to its path, query and hash. Anything else, including a missing or unparsable value, goes to `/`. Because the browser's own URL parser decides, this also covers `//host`, `/\host`, `javascript:` URLs, encoded forms such as `/%2F%2Fevil.com` (which stays an internal path), and tab or newline tricks (which the parser strips). Amended 2026-12-02. | Prevents open redirects, where a crafted link sends users to another site after sign-in. Parsing is more reliable than pattern-matching the string. | 12 |
 | A43 | `openapi-typescript` 7.x declares a peer dependency on TypeScript `^5.x`. An npm `overrides` entry in `frontend/package.json`, scoped to `openapi-typescript` alone, makes it use the project's TypeScript 6.0.x (A23). Its output is type-checked by `tsc` and guarded by the A38 drift check. Revisit when `openapi-typescript` supports TypeScript 6, then remove the override. Amended 2026-12-17. | No release supports TypeScript 6 yet. A scoped override keeps every other peer check active, unlike `--legacy-peer-deps`. Verified: generation works and the output passes `tsc --strict` on TypeScript 6. | 3, 21 |
+| A44 | Auth routes: the forgot-password request page is `/forgot-password`; the confirm-email notice appears in place on `/signup` after submitting, with no separate route; `/auth/callback` finishes every sign-in that arrives by link (email confirmation and password reset now, Google sign-in later). Resolves the Milestone 2 open question. Amended 2026-12-17. | One callback for every link-based flow keeps the code exchange and its error handling in one place. A separate route for the notice adds nothing. | 12, 13, 21 |
+| A45 | supabase-js uses the PKCE flow (`flowType: 'pkce'`). Email links carry a one-time code that `/auth/callback` exchanges for a session; the code only works in the browser that started the flow. A confirmation link opened on another device still confirms the email, and the user then signs in manually. The forgot-password confirmation tells the user to open the link on this device. If the link arrives with an error (expired, already used, or otherwise invalid), the callback shows a clear message and a way to start again, and never signs anyone in. Amended 2026-12-17. | With PKCE, tokens never appear in URLs, so they cannot end up in browser history, logs or `Referer` headers; a one-time code is useless without the verifier stored in the original browser. | 12, 13 |
+| A46 | Local Auth settings (`supabase/config.toml`): the site URL is `http://localhost:5173`; redirects are allowed only to `/auth/callback` on `http://localhost:5173` and `http://127.0.0.1:5173`; email confirmation is on; passwords need at least 8 characters, with no complexity rules. Amended 2026-12-17. | Confirmation is required by Section 13, and the allow-list limits where Auth may send users. 8 characters without forced symbols follows NIST guidance: length matters more than character classes. | 13, 17 |
+| A47 | Until Milestone 4 restyles it (A26), a minimal placeholder header shows the app name, then Sign in and Sign up links when signed out, or the user's email and a Sign out button when signed in. Sign out uses `scope: 'local'`, ending the session in this browser only; the user's other devices stay signed in. Amended 2026-12-17. | The plan describes no header, but sign-out needs a place before `/settings` exists. Signing out one browser should not end sessions the user did not choose to end. | 12, 13 |
+| A48 | Auth forms use native inputs, React state and the browser's built-in validation (`type="email"`, `required`, `minLength`). No form library. Amended 2026-12-17. | The forms have one or two fields; a library would add a dependency and code to explain without adding much. | 3, 12 |
+| A49 | Auth screens do not reveal which emails have accounts: forgot-password always shows the same message; a wrong password and an unknown email give the same sign-in error; signing up with an email that already has an account shows the usual check-your-email notice. Accepted exception: sign-in may say an email is not confirmed yet, because that message only appears after the correct password. Amended 2026-12-17. | Prevents account enumeration. The exception is safe because only someone who already knows the password can trigger it. | 13 |
+| A50 | Milestone 2's "each flow works end to end locally" is verified by a manual run of every flow against local Supabase and its test inbox, recorded in the group's PR. Playwright end-to-end tests stay in Milestone 10. Amended 2026-12-17. | Keeps the plan's milestone order while still proving every flow works before Milestone 2 closes. | 15, 20 |
 
 ### Open questions (decide at the named milestone)
 
-- M2: routes for the forgot-password request, the confirm-email notice and the OAuth callback.
+- M2: routes for the forgot-password request, the confirm-email notice and the OAuth callback. (Resolved 2026-12-17 by A44.)
 - M3: rule for cutting the union of the three discover lists to about 10k ids.
 - M7: retention for `rec_impressions`; whether cold-start lists are logged; the Home "For You" row threshold (1 like or 3 usable likes).
 - M8: how the CI baseline stays comparable when the snapshot changes weekly; what CI does if the snapshot cache has been evicted (GitHub drops caches unused for 7 days).
 - M9: database connection path from Cloud Run and Actions (pooler mode and asyncpg prepared statements); Artifact Registry free storage versus image size; the credential Cloud Scheduler uses to call GitHub (a new long-lived token to store and rotate); confirm the hosted Supabase project signs tokens with asymmetric JWT signing keys (ES256, published in its JWKS), and migrate it off the legacy HS256 secret before the API goes live if not, because A33 accepts only ES256.
+- M9: set the hosted project's Auth settings to match A46: the site URL (the Vercel domain), the redirect allow-list (`/auth/callback` on that domain), email confirmation on, and an 8-character password minimum.
 
 ### Glossary
 
