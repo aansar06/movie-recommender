@@ -10,7 +10,11 @@ const ME = `${API}/api/v1/me`
 const USER_ID = '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b'
 
 function clientWithToken(token: string | null) {
-  return createApiClient(API, () => Promise.resolve(token))
+  return createApiClient(API, {
+    getAccessToken: () => Promise.resolve(token),
+    refreshAccessToken: () => Promise.resolve(null),
+    onSessionExpired: () => Promise.resolve(),
+  })
 }
 
 async function rejection(promise: Promise<unknown>): Promise<ApiError> {
@@ -62,7 +66,11 @@ describe('API client token (A37)', () => {
         return HttpResponse.json({ user_id: USER_ID })
       }),
     )
-    const client = createApiClient(API, () => Promise.resolve(tokens.shift() ?? null))
+    const client = createApiClient(API, {
+      getAccessToken: () => Promise.resolve(tokens.shift() ?? null),
+      refreshAccessToken: () => Promise.resolve(null),
+      onSessionExpired: () => Promise.resolve(),
+    })
 
     await unwrap(client.GET('/api/v1/me'))
     await unwrap(client.GET('/api/v1/me'))

@@ -6,11 +6,19 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 
 import { AuthProvider } from '@/auth/AuthProvider'
+import { loginPathFor } from '@/auth/redirect'
+import { SESSION_EXPIRED, sessionExpired } from '@/auth/session-expired'
 import { createQueryClient } from '@/lib/query-client'
 import { routes } from '@/routes'
 
 const router = createBrowserRouter(routes)
 const queryClient = createQueryClient()
+
+// The API client could not recover the session (A40): send the user to sign-in,
+// bringing them back to this page afterwards.
+sessionExpired.addEventListener(SESSION_EXPIRED, () => {
+  void router.navigate(loginPathFor(router.state.location), { replace: true })
+})
 
 const rootElement = document.getElementById('root')
 if (!rootElement) {
