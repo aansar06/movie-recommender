@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.api.v1.router import api_router
 from app.core.errors import UnhandledErrorMiddleware, register_error_handlers
 from app.core.jwks import JwksCache
+from app.core.openapi import use_error_shape_for_validation_errors
 from app.core.settings import Settings, get_settings
 from app.db.session import create_engine
 
@@ -70,5 +71,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     register_error_handlers(app)
+    use_error_shape_for_validation_errors(app)
     app.include_router(api_router)
     return app

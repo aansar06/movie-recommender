@@ -19,4 +19,16 @@ describe('generated API types (A38)', () => {
 
     expectTypeOf<HealthOk>().toEqualTypeOf<{ status: 'ok' }>()
   })
+
+  it('describes every documented error as { code, message }', () => {
+    type Me = paths['/api/v1/me']['get']['responses']
+    type Health = paths['/api/v1/health']['get']['responses']
+    type ErrorBody = components['schemas']['ErrorResponse']
+
+    expectTypeOf<ErrorBody>().toEqualTypeOf<{ code: string; message: string }>()
+    expectTypeOf<Me[401]['content']['application/json']>().toEqualTypeOf<ErrorBody>()
+    expectTypeOf<Me[503]['content']['application/json']>().toEqualTypeOf<ErrorBody>()
+    expectTypeOf<Me[500]['content']['application/json']>().toEqualTypeOf<ErrorBody>()
+    expectTypeOf<Health[503]['content']['application/json']>().toEqualTypeOf<ErrorBody>()
+  })
 })

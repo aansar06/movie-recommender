@@ -7,7 +7,7 @@ in A34. Tokens are never logged: they are live credentials.
 
 import logging
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import jwt
@@ -16,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.errors import AppError
 from app.core.jwks import JwksCache, JwksUnavailableError, UnknownSigningKeyError
+from app.core.openapi import error
 from app.core.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -126,3 +127,13 @@ async def get_current_user(
 
 
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
+
+# For the `responses=` of every router whose routes use CurrentUserDep, so the
+# OpenAPI schema (and the frontend's generated types) list these errors (A34).
+AUTH_ERRORS: dict[int | str, dict[str, Any]] = {
+    401: error(
+        "No bearer token (`not_authenticated`) or a token that failed verification"
+        " (`invalid_token`). Includes `WWW-Authenticate: Bearer`."
+    ),
+    503: error("The signing keys cannot be fetched and none are cached (`auth_unavailable`)."),
+}
