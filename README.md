@@ -45,6 +45,7 @@ make migrate
 | `make test` | Backend and frontend tests (backend integration tests need `supabase start`) |
 | `make lint` | ruff, mypy, eslint and tsc |
 | `make format` | Apply ruff's formatting to the backend |
+| `make api-types` | Regenerate the frontend's API types after changing the API (CI fails if they're out of date) |
 | `supabase stop` | Stop the local Supabase containers |
 
 ### Troubleshooting

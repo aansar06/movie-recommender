@@ -1,6 +1,6 @@
 # Developer commands (plan Section 17). Run from the repo root.
 
-.PHONY: migrate api web test test-backend test-frontend lint lint-backend lint-frontend format
+.PHONY: migrate api web api-types test test-backend test-frontend lint lint-backend lint-frontend format
 
 migrate: ## Apply pending migrations to the local Supabase database (needs `supabase start`)
 	supabase migration up
@@ -10,6 +10,15 @@ api: ## Run the FastAPI dev server with reload on http://localhost:8000
 
 web: ## Run the Vite dev server on http://localhost:5173
 	cd frontend && npm run dev
+
+# The schema goes through a file, not a pipe: plain `sh` has no pipefail, so a
+# failed export could otherwise go unnoticed. node_modules is gitignored.
+OPENAPI_JSON = frontend/node_modules/.cache/openapi.json
+
+api-types: ## Regenerate frontend/src/api/schema.d.ts from the API's OpenAPI schema (A38)
+	mkdir -p $(dir $(OPENAPI_JSON))
+	cd backend && uv run python -m scripts.export_openapi > ../$(OPENAPI_JSON)
+	cd frontend && npx openapi-typescript ../$(OPENAPI_JSON) --output src/api/schema.d.ts
 
 test: test-backend test-frontend ## Run all tests (backend integration tests need `supabase start`)
 
