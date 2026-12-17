@@ -10,13 +10,18 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1.router import api_router
-from app.core.errors import register_error_handlers
+from app.core.errors import UnhandledErrorMiddleware, register_error_handlers
 from app.core.jwks import JwksCache
+from app.core.openapi import use_error_shape_for_validation_errors
 from app.core.settings import Settings, get_settings
 from app.db.session import create_engine
+
+CORS_ALLOWED_METHODS = ["GET", "POST", "PUT", "DELETE"]
+CORS_ALLOWED_HEADERS = ["Authorization", "Content-Type"]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -52,6 +57,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fetch_timeout_seconds=settings.jwks_fetch_timeout_seconds,
     )
 
+    # Order matters: the middleware added last runs outermost. CORS must wrap
+    # the crash handler so a 500 carries CORS headers too.
+    app.add_middleware(UnhandledErrorMiddleware)
+    # Only what the API uses (A41). No credentials: the access token travels in
+    # the Authorization header, never in cookies.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_allowed_origins,
+        allow_methods=CORS_ALLOWED_METHODS,
+        allow_headers=CORS_ALLOWED_HEADERS,
+        allow_credentials=False,
+    )
+
     register_error_handlers(app)
+    use_error_shape_for_validation_errors(app)
     app.include_router(api_router)
     return app

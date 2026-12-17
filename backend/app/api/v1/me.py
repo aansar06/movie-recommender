@@ -1,9 +1,9 @@
 from fastapi import APIRouter
 
-from app.core.auth import CurrentUserDep
+from app.core.auth import AUTH_ERRORS, CurrentUserDep
 from app.schemas.me import MeResponse
 
-router = APIRouter(tags=["me"])
+router = APIRouter(tags=["me"], responses=AUTH_ERRORS)
 
 
 @router.get("/me")

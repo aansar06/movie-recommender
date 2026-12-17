@@ -2,9 +2,21 @@
 import '@testing-library/jest-dom/vitest'
 
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterAll, afterEach, beforeAll } from 'vitest'
 
-// Unmount rendered components between tests so they cannot affect each other.
+import { server } from '@/test/msw'
+
+beforeAll(() => {
+  server.listen({ onUnhandledFrame: 'error' })
+})
+
+// Unmount rendered components and drop per-test request handlers between tests
+// so they cannot affect each other.
 afterEach(() => {
   cleanup()
+  server.resetHandlers()
+})
+
+afterAll(() => {
+  server.close()
 })

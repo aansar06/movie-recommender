@@ -95,6 +95,29 @@ jobs:
         working-directory: frontend
         run: npm ci --no-fund --no-audit
 
+      # The committed API types must match what the backend's schema generates
+      # (plan Section 21, A38). Exporting the schema needs the backend's Python
+      # dependencies, but no database.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.14" # same uv as local development
+          working-directory: backend
+          enable-cache: true
+          # Resolved relative to working-directory, so this is backend/uv.lock.
+          cache-dependency-glob: uv.lock
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Check generated API types are up to date
+        run: |
+          make api-types
+          if ! git diff --exit-code -- frontend/src/api/schema.d.ts; then
+            echo "::error file=frontend/src/api/schema.d.ts::API types are out of date. Run 'make api-types' and commit the result."
+            exit 1
+          fi
+
       - name: Lint and type-check
         run: make lint-frontend
 
