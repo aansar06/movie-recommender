@@ -1,0 +1,39 @@
+"""The committed local Auth settings match the plan (plan Section 21, A46).
+
+Reads supabase/config.toml directly, so a changed setting fails here with a
+clear message even without a running stack. tests/integration/test_auth_settings.py
+checks that the running Auth service enforces them.
+"""
+
+import tomllib
+from pathlib import Path
+from typing import Any
+
+CONFIG = Path(__file__).resolve().parents[2] / "supabase" / "config.toml"
+
+
+def auth_config() -> dict[str, Any]:
+    auth: dict[str, Any] = tomllib.loads(CONFIG.read_text(encoding="utf-8"))["auth"]
+    return auth
+
+
+def test_site_url_is_the_vite_dev_server() -> None:
+    assert auth_config()["site_url"] == "http://localhost:5173"
+
+
+def test_only_the_auth_callback_is_added_as_a_redirect() -> None:
+    assert auth_config()["additional_redirect_urls"] == [
+        "http://localhost:5173/auth/callback",
+        "http://127.0.0.1:5173/auth/callback",
+    ]
+
+
+def test_email_confirmation_is_required() -> None:
+    assert auth_config()["email"]["enable_confirmations"] is True
+
+
+def test_passwords_need_eight_characters_and_nothing_else() -> None:
+    auth = auth_config()
+
+    assert auth["minimum_password_length"] == 8
+    assert auth["password_requirements"] == ""
