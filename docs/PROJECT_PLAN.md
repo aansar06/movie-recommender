@@ -1018,6 +1018,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 - M9: database connection path from Cloud Run and Actions (pooler mode and asyncpg prepared statements); Artifact Registry free storage versus image size; the credential Cloud Scheduler uses to call GitHub (a new long-lived token to store and rotate); confirm the hosted Supabase project signs tokens with asymmetric JWT signing keys (ES256, published in its JWKS), and migrate it off the legacy HS256 secret before the API goes live if not, because A33 accepts only ES256.
 - M9: set the hosted project's Auth settings to match A46: the site URL (the Vercel domain), the redirect allow-list (`/auth/callback` on that domain), email confirmation on, and an 8-character password minimum. Also: turn on the before-user-created hook and confirm the free plan allows it, check that public email sign-up is rejected, and install the email templates (A52).
 - M9: delete accounts that never signed in after a set time: how long, and which job runs it (A52).
+- M9: check that the callback's "Links only work for a few minutes after you ask for them" still matches the hosted project's link expiry (the PKCE sign-in window, about 5 minutes locally), and reword it if not (A45).
 - M9: the rate limiter must key on the real client IP from Cloud Run's forwarding header (`X-Forwarded-For`), not the load balancer's address, and must not trust a value a client can forge (A52).
 
 ### Glossary
