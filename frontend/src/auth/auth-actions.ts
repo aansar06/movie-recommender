@@ -15,10 +15,20 @@ export async function signOutLocally(): Promise<void> {
   await supabase.auth.signOut({ scope: 'local' })
 }
 
-/** Finish a PKCE sign-in from an email link. Resolves to whether it worked (A45). */
-export async function exchangeCodeForSession(code: string): Promise<boolean> {
+/**
+ * How finishing an email-link sign-in ended (A45). 'too_late' means Supabase
+ * accepted the link, but the pending sign-in it was paired with had expired
+ * (about 5 minutes locally), so the person needs a new link.
+ */
+export type ExchangeResult = 'ok' | 'too_late' | 'failed'
+
+const TOO_LATE_CODES = new Set(['flow_state_expired', 'flow_state_not_found'])
+
+/** Finish a PKCE sign-in from an email link (A45). */
+export async function exchangeCodeForSession(code: string): Promise<ExchangeResult> {
   const { error } = await supabase.auth.exchangeCodeForSession(code)
-  return error === null
+  if (error === null) return 'ok'
+  return error.code !== undefined && TOO_LATE_CODES.has(error.code) ? 'too_late' : 'failed'
 }
 
 /** Where email links land: the callback exchanges their one-time code (A44). */

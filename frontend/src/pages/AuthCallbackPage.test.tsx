@@ -12,7 +12,7 @@ beforeEach(() => {
 
 describe('/auth/callback (A44, A45)', () => {
   it('exchanges the code once, then goes to a safe next', async () => {
-    actions.exchangeCodeForSession.mockResolvedValue(true)
+    actions.exchangeCodeForSession.mockResolvedValue('ok')
 
     const { router } = renderApp('/auth/callback?code=one-time&next=%2Freset-password')
 
@@ -25,7 +25,7 @@ describe('/auth/callback (A44, A45)', () => {
   })
 
   it('goes home after the exchange when next is missing', async () => {
-    actions.exchangeCodeForSession.mockResolvedValue(true)
+    actions.exchangeCodeForSession.mockResolvedValue('ok')
 
     const { router } = renderApp('/auth/callback?code=one-time')
 
@@ -35,7 +35,7 @@ describe('/auth/callback (A44, A45)', () => {
   })
 
   it('never follows a next that leaves the site', async () => {
-    actions.exchangeCodeForSession.mockResolvedValue(true)
+    actions.exchangeCodeForSession.mockResolvedValue('ok')
 
     const { router } = renderApp(
       `/auth/callback?code=one-time&next=${encodeURIComponent('https://evil.example/')}`,
@@ -74,7 +74,7 @@ describe('/auth/callback (A44, A45)', () => {
   })
 
   it('explains a code that cannot be exchanged, e.g. opened in another browser', async () => {
-    actions.exchangeCodeForSession.mockResolvedValue(false)
+    actions.exchangeCodeForSession.mockResolvedValue('failed')
 
     renderApp('/auth/callback?code=from-another-browser')
 
@@ -82,6 +82,21 @@ describe('/auth/callback (A44, A45)', () => {
       await screen.findByRole('heading', { name: 'We couldn’t sign you in with this link' }),
     ).toBeInTheDocument()
     expect(screen.getByText(/only work in the browser where you asked for them/)).toBeInTheDocument()
+  })
+
+  // Regression: a confirmation link opened after the ~5 minute PKCE window was
+  // accepted by Supabase, but the page only showed the general failure.
+  it('says a link was opened too late and how to get a new one, focusing the message', async () => {
+    actions.exchangeCodeForSession.mockResolvedValue('too_late')
+
+    renderApp('/auth/callback?code=slow&next=%2F')
+
+    const heading = await screen.findByRole('heading', { name: 'This link was opened too late' })
+    expect(screen.getByText(/sign up again with the same email/)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(heading).toHaveFocus()
+    })
+    expect(screen.queryByText(/only work in the browser/)).not.toBeInTheDocument()
   })
 
   it('offers ways to start again', async () => {

@@ -6,7 +6,7 @@ import { type LinkError, readLinkError } from '@/auth/link-errors'
 import { safeRedirectPath } from '@/auth/redirect'
 import { buttonVariants } from '@/components/ui/button'
 
-type Failure = LinkError | 'exchange_failed'
+type Failure = LinkError | 'exchange_failed' | 'exchange_too_late'
 
 const MESSAGES: Record<Failure, { title: string; body: string }> = {
   expired: {
@@ -17,11 +17,20 @@ const MESSAGES: Record<Failure, { title: string; body: string }> = {
     title: 'This link isn’t valid',
     body: 'Sign in, or ask for a new link.',
   },
+  // Supabase accepted the link, but the sign-in it starts had expired (about
+  // 5 minutes). New email accounts have no password yet (A52), so the way on
+  // is a new link, not signing in.
+  exchange_too_late: {
+    title: 'This link was opened too late',
+    body:
+      'Links only work for a few minutes after you ask for them. Ask for a new one: ' +
+      'sign up again with the same email, or reset your password.',
+  },
   exchange_failed: {
     title: 'We couldn’t sign you in with this link',
     body:
-      'Links only work in the browser where you asked for them. If you were confirming ' +
-      'your email, it may already be confirmed: try signing in.',
+      'Links only work in the browser where you asked for them. Open it there, or ask ' +
+      'for a new link.',
   },
 }
 
@@ -50,11 +59,11 @@ export function AuthCallbackPage() {
 
     const params = new URLSearchParams(location.search)
     const code = params.get('code') ?? ''
-    void exchangeCodeForSession(code).then((ok) => {
-      if (ok) {
+    void exchangeCodeForSession(code).then((result) => {
+      if (result === 'ok') {
         void navigate(safeRedirectPath(params.get('next')), { replace: true })
       } else {
-        setFailure('exchange_failed')
+        setFailure(result === 'too_late' ? 'exchange_too_late' : 'exchange_failed')
       }
     })
   }, [failure, location.search, navigate])

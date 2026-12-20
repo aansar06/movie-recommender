@@ -109,11 +109,23 @@ describe('auth actions', () => {
     expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
   })
 
-  it('reports whether the code exchange worked', async () => {
+  it('reports how the code exchange ended', async () => {
     auth.exchangeCodeForSession.mockResolvedValueOnce({ data: {}, error: null })
+    auth.exchangeCodeForSession.mockResolvedValueOnce({
+      data: {},
+      error: { code: 'flow_state_expired' },
+    })
+    auth.exchangeCodeForSession.mockResolvedValueOnce({
+      data: {},
+      error: { code: 'flow_state_not_found' },
+    })
     auth.exchangeCodeForSession.mockResolvedValueOnce({ data: {}, error: { code: 'bad_code' } })
+    auth.exchangeCodeForSession.mockResolvedValueOnce({ data: {}, error: {} })
 
-    expect(await exchangeCodeForSession('good')).toBe(true)
-    expect(await exchangeCodeForSession('bad')).toBe(false)
+    expect(await exchangeCodeForSession('good')).toBe('ok')
+    expect(await exchangeCodeForSession('late')).toBe('too_late')
+    expect(await exchangeCodeForSession('gone')).toBe('too_late')
+    expect(await exchangeCodeForSession('bad')).toBe('failed')
+    expect(await exchangeCodeForSession('uncoded')).toBe('failed')
   })
 })
