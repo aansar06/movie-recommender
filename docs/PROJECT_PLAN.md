@@ -95,7 +95,7 @@ Python backend, TypeScript/React frontend, Supabase for Postgres + Auth + Storag
 | Evaluation data | MovieLens 32M (offline only) | Confirmed | Section 14 |
 | Python tooling | uv, ruff, mypy | Confirmed | Fast, standard |
 | Backend tests | pytest, httpx, respx | Confirmed |  |
-| Frontend tests | Vitest, React Testing Library, MSW | Confirmed |  |
+| Frontend tests | Vitest, React Testing Library, MSW; `@testing-library/user-event` for typing, clicking and tabbing (Amended 2026-12-18, A51) | Confirmed |  |
 | End-to-end tests | Playwright | Confirmed |  |
 | CI and scheduled jobs | GitHub Actions | Confirmed | Public repo: free minutes |
 | Backend hosting | Google Cloud Run, free tier | Confirmed | Section 18 |
@@ -1002,6 +1002,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 | A48 | Auth forms use native inputs, React state and the browser's built-in validation (`type="email"`, `required`, `minLength`). No form library. Amended 2026-12-17. | The forms have one or two fields; a library would add a dependency and code to explain without adding much. | 3, 12 |
 | A49 | Auth screens do not reveal which emails have accounts: forgot-password always shows the same message; a wrong password and an unknown email give the same sign-in error; signing up with an email that already has an account shows the usual check-your-email notice. Accepted exception: sign-in may say an email is not confirmed yet, because that message only appears after the correct password. Amended 2026-12-17. | Prevents account enumeration. The exception is safe because only someone who already knows the password can trigger it. | 13 |
 | A50 | Milestone 2's "each flow works end to end locally" is verified by a manual run of every flow against local Supabase and its test inbox, recorded in the group's PR. Playwright end-to-end tests stay in Milestone 10. Amended 2026-12-17. | Keeps the plan's milestone order while still proving every flow works before Milestone 2 closes. | 15, 20 |
+| A51 | Frontend tests may use `@testing-library/user-event` (a dev dependency) to type, click and tab the way a person would. Use `fireEvent` only for events `user-event` doesn't model. Amended 2026-12-18. | `fireEvent` fires single synthetic events. `user-event` runs the full sequence a browser does (focus, key presses, input, change), so form tests catch more real bugs. It's maintained by the Testing Library project, alongside React Testing Library. | 3, 15 |
 
 ### Open questions (decide at the named milestone)
 
