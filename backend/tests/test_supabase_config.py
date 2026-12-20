@@ -37,3 +37,23 @@ def test_passwords_need_eight_characters_and_nothing_else() -> None:
 
     assert auth["minimum_password_length"] == 8
     assert auth["password_requirements"] == ""
+
+
+def test_public_email_signup_hook_is_on() -> None:
+    # tests/integration/test_signup.py proves the running service applies it.
+    hook = auth_config()["hook"]["before_user_created"]
+
+    assert hook["enabled"] is True
+    assert hook["uri"] == "pg-functions://postgres/private/before_user_created"
+    migrations = CONFIG.parent / "migrations"
+    assert any("private.before_user_created" in f.read_text() for f in migrations.glob("*.sql"))
+
+
+def test_every_auth_email_says_it_can_be_ignored() -> None:
+    templates = auth_config()["email"]["template"]
+
+    assert set(templates) == {"magic_link", "recovery", "confirmation", "email_change"}
+    for name, template in templates.items():
+        html = (CONFIG.parents[1] / template["content_path"]).read_text(encoding="utf-8")
+        assert "If this wasn't you, you can ignore this email." in html, name
+        assert "{{ .ConfirmationURL }}" in html, name

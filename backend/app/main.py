@@ -17,8 +17,11 @@ from app.api.v1.router import api_router
 from app.core.errors import UnhandledErrorMiddleware, register_error_handlers
 from app.core.jwks import JwksCache
 from app.core.openapi import use_error_shape_for_validation_errors
+from app.core.rate_limit import RateLimiter
 from app.core.settings import Settings, get_settings
 from app.db.session import create_engine
+from app.services.signup import SignupService
+from app.supabase_auth.admin import AuthAdminClient
 
 CORS_ALLOWED_METHODS = ["GET", "POST", "PUT", "DELETE"]
 CORS_ALLOWED_HEADERS = ["Authorization", "Content-Type"]
@@ -55,6 +58,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cache_seconds=settings.jwks_cache_seconds,
         min_refetch_seconds=settings.jwks_min_refetch_seconds,
         fetch_timeout_seconds=settings.jwks_fetch_timeout_seconds,
+    )
+
+    # Email sign-up (A52). The limiters live as long as the app: in memory,
+    # per instance.
+    app.state.signup_service = SignupService(
+        admin=AuthAdminClient(
+            settings.supabase_url,
+            settings.supabase_secret_key,
+            http_client,
+            settings.auth_admin_timeout_seconds,
+        ),
+        ip_limiter=RateLimiter(settings.signup_limit_per_ip, settings.signup_limit_window_seconds),
+        email_limiter=RateLimiter(
+            settings.signup_limit_per_email, settings.signup_limit_window_seconds
+        ),
+        min_response_seconds=settings.signup_min_response_seconds,
     )
 
     # Order matters: the middleware added last runs outermost. CORS must wrap
