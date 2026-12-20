@@ -87,6 +87,7 @@ describe('/signup', () => {
 
   it.each([
     ['rate_limited', /too many attempts/i],
+    ['signup_unavailable', /^Sign-up is temporarily unavailable\. Try again in a minute\.$/],
     ['network', /couldn’t reach the server/i],
     ['unknown', /something went wrong/i],
   ] as const)('shows the %s error and keeps the form', async (kind, message) => {

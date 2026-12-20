@@ -62,7 +62,7 @@ describe('auth actions', () => {
     [429, { code: 'rate_limited', message: 'slow down' }, 'rate_limited'],
     [422, { code: 'invalid_email', message: 'no' }, 'invalid_email'],
     [422, { code: 'validation_error', message: 'body.email: bad' }, 'invalid_email'],
-    [503, { code: 'auth_unavailable', message: 'down' }, 'unknown'],
+    [503, { code: 'auth_unavailable', message: 'down' }, 'signup_unavailable'],
   ] as const)('reports an API %i %o as %s and sends no email', async (status, body, kind) => {
     signupEndpoint(status, body)
 

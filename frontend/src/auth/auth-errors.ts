@@ -10,6 +10,7 @@ export type AuthErrorKind =
   | 'weak_password'
   | 'invalid_email'
   | 'rate_limited'
+  | 'signup_unavailable'
   | 'network'
   | 'unknown'
 
@@ -27,6 +28,9 @@ const KIND_BY_CODE: Partial<Record<string, AuthErrorKind>> = {
   invalid_email: 'invalid_email',
   validation_error: 'invalid_email',
   rate_limited: 'rate_limited',
+  // A 503 from the sign-up endpoint: temporary, like A40's auth_unavailable.
+  // Only our API sends this code, so other pages never show a sign-up message.
+  auth_unavailable: 'signup_unavailable',
   network_error: 'network',
 }
 
@@ -51,6 +55,7 @@ export const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
   weak_password: 'Choose a password with at least 8 characters.',
   invalid_email: 'Enter a valid email address.',
   rate_limited: 'Too many attempts. Wait a minute, then try again.',
+  signup_unavailable: 'Sign-up is temporarily unavailable. Try again in a minute.',
   network: 'Couldn’t reach the server. Check your connection and try again.',
   unknown: 'Something went wrong. Try again.',
 }
