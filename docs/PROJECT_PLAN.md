@@ -448,6 +448,7 @@ A versioned REST API under `/api/v1` with typed Pydantic schemas, one consistent
 | GET | `/me/recommendations?limit=10` | Yes | For You list with reasons, cold-start flag, `model_version` |
 | DELETE | `/me` | Yes | Delete account (refused for the demo account) |
 | POST | `/demo/session` | No | Reset the demo account and return a session for it (Section 13) |
+| POST | `/auth/signup` | No | Create an email account with no password; same response whether or not it exists; rate-limited per IP and per email (Section 13; Amended 2026-12-20, A52) |
 
 ### Conventions
 
@@ -456,7 +457,7 @@ A versioned REST API under `/api/v1` with typed Pydantic schemas, one consistent
 - **Dev-only diversity parameter:** `GET /me/recommendations?diversity=0.3` is honored only when the app runs in development mode; production ignores it and uses the configured value.
 - **TMDB caching:** search and trending results cached in memory per instance for a few minutes. Cloud Run instances are short-lived, so this is best-effort only.
 - **CORS:** only the Vercel frontend origin (and localhost in development). Preview deployment URLs may also need allowing; decide when setting up Vercel. Origins come from settings (empty by default); methods GET, POST, PUT, DELETE; headers Authorization and Content-Type; no credentials (Amended 2026-12-02, A41).
-- **Rate limiting:** a simple per-IP limit on the unauthenticated endpoints, including `POST /demo/session`. The limits are settings (Amended 2026-11-27, A17).
+- **Rate limiting:** a simple per-IP limit on the unauthenticated endpoints, including `POST /demo/session`. The limits are settings (Amended 2026-11-27, A17). `POST /auth/signup` is also limited per email address; limits are kept in memory per instance (Amended 2026-12-20, A52).
 - **Types:** the frontend's TypeScript API types are generated from FastAPI's OpenAPI schema (openapi-typescript), regenerated in CI. The generated file is committed and CI fails if regenerating it changes it (Amended 2026-12-02, A38).
 - **Layering:** routers (HTTP only) → services (business logic) → repositories (database queries). Each layer is testable alone.
 
@@ -515,13 +516,15 @@ Supabase Auth handles every auth flow; the only extra piece is an outside email 
 | Method | Details |
 | --- | --- |
 | Google sign-in (primary) | Supabase's Google provider with an OAuth client created in the owner's Google Cloud project. No emails involved. |
-| Email + password (secondary) | `supabase.auth.signUp`; **email confirmation on**: the user confirms their address once, at first sign-up. Passwords need at least 8 characters, no complexity rules (Amended 2026-12-17, A46). |
-| Forgot / reset password | `supabase.auth.resetPasswordForEmail` sends the link; the reset page calls `supabase.auth.updateUser` with the new password. Links use PKCE and are finished at `/auth/callback`; the user opens the link on the same device (Amended 2026-12-17, A45). |
+| Email + password (secondary) | Sign-up asks only for an email: the API's `POST /auth/signup` creates the account, then supabase-js `signInWithOtp` emails a sign-in link, and the person chooses a password at `/set-password`. Public email sign-up is closed by an Auth hook (Amended 2026-12-20, A52). Passwords need at least 8 characters, no complexity rules (Amended 2026-12-17, A46). |
+| Forgot / reset password | `supabase.auth.resetPasswordForEmail` sends the link; the `/set-password` page calls `supabase.auth.updateUser` with the new password (Amended 2026-12-20, A52). Links use PKCE and are finished at `/auth/callback`; the user opens the link on the same device (Amended 2026-12-17, A45). |
 | Demo account | "Try the demo" button for interviewers (below). |
 
 The browser holds the Supabase session (supabase-js refreshes it) and sends the access token as `Authorization: Bearer` on API calls. The API verifies it and never sees passwords.
 
 Auth screens never reveal whether an email has an account; the one accepted exception is the "email not confirmed" message, which appears only after the correct password (Amended 2026-12-17, A49).
+
+For email accounts, "confirmed" means created through the API, not that a link was clicked; proof of inbox ownership comes from signing in through the emailed link (Amended 2026-12-20, A52).
 
 ### Email delivery
 
@@ -617,7 +620,7 @@ Every subtask ships with tests that prove it works; integration tests run agains
 | --- | --- | --- |
 | Unit (backend) | pytest | Feature blocks and `build_vector` with tiny hand-built fixtures and known answers (for example two movies sharing only a genre have cosine = genre weight; exact-value tests use movies with every block present, Amended 2026-11-27, A6); scoring, Bayesian quality, MMR, cold start, reasons, liked-set handling |
 | API (backend) | pytest + httpx, auth dependency overridden | Every endpoint: status codes, error shape, idempotent likes, `/me` scoping, demo protections, account deletion |
-| Integration | pytest against local Supabase, with only the services CI needs (Amended 2026-11-28, A35); test users are created through the admin API (Amended 2026-11-28, A36) | Migrations apply cleanly; pgvector retrieval; cascade deletes; ingestion upserts |
+| Integration | pytest against local Supabase, with only the services CI needs (Amended 2026-11-28, A35); test users are created through the admin API (Amended 2026-11-28, A36) | Migrations apply cleanly; pgvector retrieval; cascade deletes; ingestion upserts; public email sign-up is rejected (Amended 2026-12-20, A52) |
 | External APIs | respx | TMDB mocked, including 404, 429 and thin-data movies (no keywords, no director, no overview) |
 | Storage | In-memory fake behind the storage interface | Bundle upload/download, lazy load, version checks |
 | Parity (required) | pytest in CI | Same movies' vectors via the weekly-job path and the API path are identical |
@@ -809,7 +812,7 @@ Eleven milestones, each building on the previous ones. Break every milestone int
 
 ### Milestone 2: Accounts
 
-- Google sign-in, email + password with confirmation (local test inbox), forgot/reset password.
+- Google sign-in, email + password with confirmation (local test inbox), forgot/reset password. Email sign-up goes through `POST /auth/signup` and a before-user-created Auth hook (Amended 2026-12-20, A52).
 - Auth screens use plain shadcn/ui components and the placeholder theme; Milestone 4 restyles them with the rest of the app (Amended 2026-11-28, A26).
 - API JWT verification dependency; a protected `/me` test route.
 - Demo account: `POST /demo/session`, email and password reset on each click, protections. Preset likes move to Milestone 5 (Amended 2026-11-27, A2).
@@ -1003,6 +1006,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 | A49 | Auth screens do not reveal which emails have accounts: forgot-password always shows the same message; a wrong password and an unknown email give the same sign-in error; signing up with an email that already has an account shows the usual check-your-email notice. Accepted exception: sign-in may say an email is not confirmed yet, because that message only appears after the correct password. Amended 2026-12-17. | Prevents account enumeration. The exception is safe because only someone who already knows the password can trigger it. | 13 |
 | A50 | Milestone 2's "each flow works end to end locally" is verified by a manual run of every flow against local Supabase and its test inbox, recorded in the group's PR. Playwright end-to-end tests stay in Milestone 10. Amended 2026-12-17. | Keeps the plan's milestone order while still proving every flow works before Milestone 2 closes. | 15, 20 |
 | A51 | Frontend tests may use `@testing-library/user-event` (a dev dependency) to type, click and tab the way a person would. Use `fireEvent` only for events `user-event` doesn't model. Amended 2026-12-18. | `fireEvent` fires single synthetic events. `user-event` runs the full sequence a browser does (focus, key presses, input, change), so form tests catch more real bugs. It's maintained by the Testing Library project, alongside React Testing Library. | 3, 15 |
+| A52 | **Email sign-up goes through the API, and the person chooses a password only after proving they own the inbox.** (1) **Sign-up form:** `/signup` asks only for an email. On submit the browser calls `POST /api/v1/auth/signup`, then requests a sign-in link with supabase-js `signInWithOtp` (`shouldCreateUser: false`); the link goes to `/auth/callback?next=/set-password` (PKCE, A45). (2) **The endpoint:** uses Supabase Auth's admin API with the service key (as Section 13 already does) to create the account with no password anyone knows, and does nothing if the email already has one. It always returns the same response, so every address gets the same notice and the same kind of email (A49). It answers no sooner than a minimum response time (a setting) so that creating and skipping an account take about the same time. It is rate-limited per IP and per email address; both limits are settings (defaults 20 per hour per IP, 5 per hour per address), kept in memory per instance, so they reset when an instance restarts and are per instance rather than global; this is accepted. Over a limit it returns 429 and the page shows the existing "Too many attempts" message. (3) **The notice:** "Check your email" appears in place (A44), with a "Send again" button that repeats step 1, disabled for a cooldown after each send (a frontend setting, default 60 seconds). (4) **Choosing a password:** `/set-password` ("Choose a password", 8-character minimum, A46) calls `updateUser({ password })`, then signs out every other session (scope `others`). Forgot-password links land on the same page; there is no separate reset page. (5) **Closing the public route:** a before-user-created Auth hook, a SQL function added by migration in a schema the Data API does not expose and runnable only by Supabase Auth, rejects every sign-up whose provider is `email`. Admin-API creation skips the hook; Google passes it. A backend integration test fails if public email sign-up, with or without a password, is ever accepted. (6) **What "confirmed" means:** for email accounts, "confirmed" means created through our API, not that the link was clicked; proof of inbox ownership comes from signing in through the link. A46's email-confirmation setting stays on but no longer affects sign-up, and A49's "email not confirmed" exception no longer arises for new accounts. (7) **Email templates:** every Auth email ends with "If this wasn't you, you can ignore this email."; the sign-in email's wording suits both new and returning people. Checked on local Supabase 2026-12-20. Amended 2026-12-20. | Supabase's public sign-up keeps the first password set for an unconfirmed email, so a stranger who signs up first with someone else's address could later sign in to their account ("pre-account takeover", Sudhodanan and Paverd 2022). Here only the person who opened a link sent to that inbox can choose a password. Supabase has no setting that blocks only email sign-up: its email switch also blocks sign-in, and its global switch also blocks new Google users, so the hook is the only way to close the public route for email alone. The hook ships as a migration and a `config.toml` entry, so CI's local Supabase loads it and the rejection test proves it is active. | 11, 13, 15, 20, 21 |
 
 ### Open questions (decide at the named milestone)
 
@@ -1011,7 +1015,9 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 - M7: retention for `rec_impressions`; whether cold-start lists are logged; the Home "For You" row threshold (1 like or 3 usable likes).
 - M8: how the CI baseline stays comparable when the snapshot changes weekly; what CI does if the snapshot cache has been evicted (GitHub drops caches unused for 7 days).
 - M9: database connection path from Cloud Run and Actions (pooler mode and asyncpg prepared statements); Artifact Registry free storage versus image size; the credential Cloud Scheduler uses to call GitHub (a new long-lived token to store and rotate); confirm the hosted Supabase project signs tokens with asymmetric JWT signing keys (ES256, published in its JWKS), and migrate it off the legacy HS256 secret before the API goes live if not, because A33 accepts only ES256.
-- M9: set the hosted project's Auth settings to match A46: the site URL (the Vercel domain), the redirect allow-list (`/auth/callback` on that domain), email confirmation on, and an 8-character password minimum.
+- M9: set the hosted project's Auth settings to match A46: the site URL (the Vercel domain), the redirect allow-list (`/auth/callback` on that domain), email confirmation on, and an 8-character password minimum. Also: turn on the before-user-created hook and confirm the free plan allows it, check that public email sign-up is rejected, and install the email templates (A52).
+- M9: delete accounts that never signed in after a set time: how long, and which job runs it (A52).
+- M9: the rate limiter must key on the real client IP from Cloud Run's forwarding header (`X-Forwarded-For`), not the load balancer's address, and must not trust a value a client can forge (A52).
 
 ### Glossary
 
