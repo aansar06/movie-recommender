@@ -7,4 +7,6 @@ export const settings = {
   minPasswordLength: 8,
   // How long "Send again" stays disabled after each sign-up email (A52).
   sendAgainCooldownSeconds: 60,
+  // /set-password works only this long after signing in with an emailed link (A53).
+  setPasswordLinkWindowMinutes: 15,
 } as const

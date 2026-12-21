@@ -131,4 +131,15 @@ describe('/login', () => {
     )
     expect(page().getByRole('link', { name: 'Create one' })).toHaveAttribute('href', '/signup')
   })
+
+  it('shows the saved-password notice, even before the old session is gone (A53)', () => {
+    const { router } = renderApp('/login', signedInAs('reader@example.com'), {
+      passwordSaved: true,
+    })
+
+    expect(router.state.location.pathname).toBe('/login')
+    expect(page().getByRole('status')).toHaveTextContent(
+      'Your password is saved. Sign in with it to continue.',
+    )
+  })
 })

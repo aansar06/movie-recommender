@@ -8,6 +8,8 @@ export type AuthErrorKind =
   | 'invalid_credentials'
   | 'email_not_confirmed'
   | 'weak_password'
+  | 'same_password'
+  | 'link_needed'
   | 'invalid_email'
   | 'rate_limited'
   | 'signup_unavailable'
@@ -20,6 +22,9 @@ const KIND_BY_CODE: Partial<Record<string, AuthErrorKind>> = {
   user_not_found: 'invalid_credentials',
   email_not_confirmed: 'email_not_confirmed',
   weak_password: 'weak_password',
+  same_password: 'same_password',
+  // require_current_password refused a session that didn't start from a link (A53).
+  current_password_required: 'link_needed',
   email_address_invalid: 'invalid_email',
   validation_failed: 'invalid_email',
   over_request_rate_limit: 'rate_limited',
@@ -53,6 +58,9 @@ export const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
   email_not_confirmed:
     'Confirm your email first: open the link we sent you. If you can’t find it, check your spam folder.',
   weak_password: 'Choose a password with at least 8 characters.',
+  same_password: 'Choose a different password from the one you have now.',
+  link_needed:
+    'For your security, open a new link from your email to choose a password: reset your password to get one.',
   invalid_email: 'Enter a valid email address.',
   rate_limited: 'Too many attempts. Wait a minute, then try again.',
   signup_unavailable: 'Sign-up is temporarily unavailable. Try again in a minute.',

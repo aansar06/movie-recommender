@@ -66,3 +66,61 @@ export async function signInWithPassword(email: string, password: string): Promi
     return toAuthErrorKind(error)
   }
 }
+
+/**
+ * Ask for a password-reset link, which leads to /set-password (A45, A52).
+ *
+ * Only a failed connection or a malformed address is reported. Every other
+ * answer counts as sent, because Supabase's other refusals happen only for
+ * addresses that have an account: a quick repeat gets 429 for an existing
+ * account but 200 for an unknown one (checked locally 2026-12-21). Showing
+ * them would reveal which emails have accounts (A49).
+ */
+export async function requestPasswordReset(email: string): Promise<AuthResult> {
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: callbackUrl('/set-password'),
+    })
+    return error ? onlyUnrevealing(toAuthErrorKind(error)) : null
+  } catch (error) {
+    return onlyUnrevealing(toAuthErrorKind(error))
+  }
+}
+
+function onlyUnrevealing(kind: AuthErrorKind): AuthResult {
+  return kind === 'network' || kind === 'invalid_email' ? kind : null
+}
+
+/** Set the signed-in user's password (A52). Needs the session from an emailed link. */
+export async function choosePassword(password: string): Promise<AuthResult> {
+  try {
+    const { error } = await supabase.auth.updateUser({ password })
+    return error ? toAuthErrorKind(error) : null
+  } catch (error) {
+    return toAuthErrorKind(error)
+  }
+}
+
+/**
+ * End every other session of this user (A52), such as one opened with a
+ * password someone planted before the owner chose theirs. Resolves to whether
+ * it worked.
+ */
+export async function signOutOtherSessions(): Promise<boolean> {
+  try {
+    const { error } = await supabase.auth.signOut({ scope: 'others' })
+    return error === null
+  } catch {
+    return false
+  }
+}
+
+/** Sign out in every browser, this one included. Resolves to whether it worked. */
+export async function signOutEverywhere(): Promise<boolean> {
+  try {
+    const { error } = await supabase.auth.signOut({ scope: 'global' })
+    return error === null
+  } catch {
+    return false
+  }
+}

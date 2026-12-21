@@ -1,5 +1,5 @@
 import { type SubmitEvent, useState } from 'react'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { signInWithPassword } from '@/auth/auth-actions'
 import { AUTH_ERROR_MESSAGES, type AuthErrorKind } from '@/auth/auth-errors'
@@ -21,9 +21,18 @@ export function SignInPage() {
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<AuthErrorKind | null>(null)
+  // Sent here by /set-password when signing in again after saving failed (A53).
+  const location = useLocation()
+  const state: unknown = location.state
+  const passwordSaved =
+    typeof state === 'object' &&
+    state !== null &&
+    'passwordSaved' in state &&
+    state.passwordSaved === true
 
-  // Already signed in: nothing to do here.
-  if (auth.status === 'signedIn') return <Navigate to={destination} replace />
+  // Already signed in: nothing to do here. Not when /set-password sent us: it
+  // is ending the session, which may not have been reported yet (A53).
+  if (auth.status === 'signedIn' && !passwordSaved) return <Navigate to={destination} replace />
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -43,6 +52,11 @@ export function SignInPage() {
   return (
     <AuthCard title="Sign in">
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+        {passwordSaved && !error && (
+          <p role="status" className="text-sm">
+            Your password is saved. Sign in with it to continue.
+          </p>
+        )}
         <FormAlert id="signin-error" message={error ? AUTH_ERROR_MESSAGES[error] : null} />
         <div className="flex flex-col gap-2">
           <Label htmlFor="signin-email">Email</Label>

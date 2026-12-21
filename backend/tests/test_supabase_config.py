@@ -57,3 +57,8 @@ def test_every_auth_email_says_it_can_be_ignored() -> None:
         html = (CONFIG.parents[1] / template["content_path"]).read_text(encoding="utf-8")
         assert "If this wasn't you, you can ignore this email." in html, name
         assert "{{ .ConfirmationURL }}" in html, name
+
+
+def test_password_changes_need_the_current_password() -> None:
+    # Except for sessions from an emailed link (plan Section 21, A53).
+    assert auth_config()["email"]["require_current_password"] is True

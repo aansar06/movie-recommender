@@ -12,7 +12,12 @@ import httpx
 import pytest
 
 from tests.conftest import LOCAL_SUPABASE_URL
-from tests.integration.local_auth import delete_user, local_keys
+from tests.integration.local_auth import (
+    TEST_PASSWORD,
+    create_confirmed_user,
+    delete_user,
+    local_keys,
+)
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
 
@@ -78,3 +83,26 @@ async def test_other_sites_are_not_allowed_redirects(http: httpx.AsyncClient) ->
     landed = await redirect_after_bad_link(http, "https://evil.example/auth/callback")
 
     assert landed.rstrip("/") == SITE_URL
+
+
+async def test_a_password_session_cannot_change_the_password_without_it(
+    http: httpx.AsyncClient,
+) -> None:
+    """require_current_password is on (A53): only link sessions are exempt."""
+    user = await create_confirmed_user(http)
+    headers = {"apikey": local_keys().publishable, "Authorization": f"Bearer {user.access_token}"}
+    try:
+        refused = await http.put(
+            f"{AUTH}/user", headers=headers, json={"password": "changed-pass-1"}
+        )
+        allowed = await http.put(
+            f"{AUTH}/user",
+            headers=headers,
+            json={"password": "changed-pass-1", "current_password": TEST_PASSWORD},
+        )
+    finally:
+        await delete_user(http, user.id)
+
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["error_code"] == "current_password_required"
+    assert allowed.status_code == 200, allowed.text

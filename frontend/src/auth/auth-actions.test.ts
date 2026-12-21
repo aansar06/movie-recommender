@@ -6,14 +6,25 @@ import { server } from '@/test/msw'
 const auth = vi.hoisted(() => ({
   getSession: vi.fn(),
   signInWithOtp: vi.fn(),
+  resetPasswordForEmail: vi.fn(),
+  updateUser: vi.fn(),
   signInWithPassword: vi.fn(),
   signOut: vi.fn(),
   exchangeCodeForSession: vi.fn(),
 }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth } }))
 
-const { callbackUrl, exchangeCodeForSession, signInWithPassword, signOutLocally, signUp } =
-  await import('@/auth/auth-actions')
+const {
+  callbackUrl,
+  choosePassword,
+  exchangeCodeForSession,
+  requestPasswordReset,
+  signInWithPassword,
+  signOutLocally,
+  signOutEverywhere,
+  signOutOtherSessions,
+  signUp,
+} = await import('@/auth/auth-actions')
 
 const SIGNUP = 'http://api.test/api/v1/auth/signup'
 
@@ -127,5 +138,68 @@ describe('auth actions', () => {
     expect(await exchangeCodeForSession('gone')).toBe('too_late')
     expect(await exchangeCodeForSession('bad')).toBe('failed')
     expect(await exchangeCodeForSession('uncoded')).toBe('failed')
+  })
+
+  it('asks for a reset link that leads to /set-password (A45, A52)', async () => {
+    auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null })
+
+    expect(await requestPasswordReset(' a@example.com ')).toBeNull()
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledExactlyOnceWith('a@example.com', {
+      redirectTo: `${window.location.origin}/auth/callback?next=%2Fset-password`,
+    })
+  })
+
+  // Regression: a quick repeat gets 429 only for an existing account, so
+  // reporting it would reveal which emails have accounts (A49).
+  it.each([
+    [{ code: 'over_email_send_rate_limit', status: 429 }],
+    [{ status: 429 }],
+    [{ code: 'unexpected_failure', status: 500 }],
+  ])('reports a reset refusal %o as sent', async (error) => {
+    auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error })
+
+    expect(await requestPasswordReset('a@example.com')).toBeNull()
+  })
+
+  it('still reports a failed connection or a malformed address on reset', async () => {
+    auth.resetPasswordForEmail.mockRejectedValueOnce({ name: 'AuthRetryableFetchError', status: 0 })
+    auth.resetPasswordForEmail.mockResolvedValueOnce({
+      data: {},
+      error: { code: 'email_address_invalid', status: 400 },
+    })
+
+    expect(await requestPasswordReset('a@example.com')).toBe('network')
+    expect(await requestPasswordReset('a@example')).toBe('invalid_email')
+  })
+
+  it('sets the password, reporting Supabase refusals as kinds', async () => {
+    auth.updateUser.mockResolvedValueOnce({ data: {}, error: null })
+    auth.updateUser.mockResolvedValueOnce({ data: {}, error: { code: 'weak_password' } })
+    auth.updateUser.mockResolvedValueOnce({ data: {}, error: { code: 'same_password' } })
+
+    expect(await choosePassword('long-enough-1')).toBeNull()
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: 'long-enough-1' })
+    expect(await choosePassword('short')).toBe('weak_password')
+    expect(await choosePassword('long-enough-1')).toBe('same_password')
+  })
+
+  it('signs out every other session (A52)', async () => {
+    auth.signOut.mockResolvedValueOnce({ error: null })
+    auth.signOut.mockResolvedValueOnce({ error: { message: 'nope' } })
+    auth.signOut.mockRejectedValueOnce(new Error('offline'))
+
+    expect(await signOutOtherSessions()).toBe(true)
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'others' })
+    expect(await signOutOtherSessions()).toBe(false)
+    expect(await signOutOtherSessions()).toBe(false)
+  })
+
+  it('signs out in every browser when asked (A53)', async () => {
+    auth.signOut.mockResolvedValueOnce({ error: null })
+    auth.signOut.mockRejectedValueOnce(new Error('offline'))
+
+    expect(await signOutEverywhere()).toBe(true)
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'global' })
+    expect(await signOutEverywhere()).toBe(false)
   })
 })
