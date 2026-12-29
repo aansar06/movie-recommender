@@ -32,23 +32,29 @@ class RateLimiter:
 
         Checking does not count as a hit, so a caller can check several limits
         and record against all of them only when every one allows the request.
+        It also stores nothing for a key it has not seen: refused requests never
+        reach `record` and its sweep, so a check that stored keys would let a
+        client grow memory with a new key on every refused request.
         """
-        hits = self._recent(key)
+        hits = self._hits.get(key)
+        if hits is None:
+            return None
+        self._drop_expired(hits)
         if len(hits) < self._limit:
             return None
         # The oldest hit in the window is the next to expire.
         return max(1, math.ceil(hits[0] + self._window - self._clock()))
 
     def record(self, key: str) -> None:
-        self._recent(key).append(self._clock())
+        hits = self._hits.setdefault(key, deque())
+        self._drop_expired(hits)
+        hits.append(self._clock())
         self._sweep()
 
-    def _recent(self, key: str) -> deque[float]:
-        hits = self._hits.setdefault(key, deque())
+    def _drop_expired(self, hits: deque[float]) -> None:
         cutoff = self._clock() - self._window
         while hits and hits[0] <= cutoff:
             hits.popleft()
-        return hits
 
     def _sweep(self) -> None:
         """Forget keys with no recent hits, at most once per window, so memory

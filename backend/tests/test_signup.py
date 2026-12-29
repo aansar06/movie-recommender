@@ -148,6 +148,20 @@ async def test_a_refused_request_does_not_use_up_the_other_limit() -> None:
     assert new_email.status_code == 204
 
 
+async def test_requests_refused_by_the_ip_limit_store_no_email_keys() -> None:
+    # Regression (PR #11 review): once an IP is limited, each new email it sends
+    # used to leave a key in the email limiter, growing memory without bound.
+    app = signup_app(signup_limit_per_ip=1)
+    with admin_api(CREATED):
+        async with api_client(app) as client:
+            await post(client, "first@example.com")
+            refused = [await post(client, f"made-up-{n}@example.com") for n in range(50)]
+            email_keys = set(app.state.signup_service.email_limiter._hits)
+
+    assert {r.status_code for r in refused} == {429}
+    assert email_keys == {"first@example.com"}
+
+
 @pytest.mark.parametrize(
     "failure",
     [

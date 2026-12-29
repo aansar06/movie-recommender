@@ -65,6 +65,18 @@ def test_forgets_idle_keys_after_a_window() -> None:
     assert set(rl._hits) == {"active"}
 
 
+def test_checking_unseen_keys_stores_nothing() -> None:
+    # Regression (PR #11 review): refused requests only check, never record, so
+    # checks that stored keys let a client grow memory without limit.
+    rl, _ = limiter(limit=1)
+    rl.record("seen")
+
+    for n in range(1000):
+        assert rl.retry_after(f"unseen-{n}") is None
+
+    assert set(rl._hits) == {"seen"}
+
+
 @pytest.mark.parametrize(("limit", "window"), [(0, 60.0), (1, 0.0)])
 def test_rejects_meaningless_limits(limit: int, window: float) -> None:
     with pytest.raises(ValueError):
