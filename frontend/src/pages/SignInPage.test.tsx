@@ -1,0 +1,145 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { AuthResult } from '@/auth/auth-actions'
+import { renderApp, signedInAs } from '@/test/render-app'
+
+const actions = vi.hoisted(() => ({
+  signUp: vi.fn(),
+  signInWithPassword: vi.fn(),
+  signOutLocally: vi.fn(),
+  exchangeCodeForSession: vi.fn(),
+}))
+vi.mock('@/auth/auth-actions', () => actions)
+
+beforeEach(() => {
+  vi.resetAllMocks()
+})
+
+function page() {
+  return within(screen.getByRole('main'))
+}
+
+async function signIn(email = 'reader@example.com', password = 'correct-horse') {
+  const user = userEvent.setup()
+  await user.type(page().getByLabelText('Email'), email)
+  await user.type(page().getByLabelText('Password'), password)
+  await user.click(page().getByRole('button', { name: 'Sign in' }))
+}
+
+describe('/login', () => {
+  it('labels both fields for password managers', () => {
+    renderApp('/login')
+
+    expect(page().getByLabelText('Email')).toHaveAttribute('autocomplete', 'email')
+    expect(page().getByLabelText('Password')).toHaveAttribute('autocomplete', 'current-password')
+  })
+
+  it('signs in, then returns to next (A42)', async () => {
+    actions.signInWithPassword.mockResolvedValue(null)
+    const { router } = renderApp('/login?next=%2Fliked%3Fpage%3D2')
+
+    await signIn()
+
+    expect(actions.signInWithPassword).toHaveBeenCalledExactlyOnceWith(
+      'reader@example.com',
+      'correct-horse',
+    )
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/liked')
+    })
+    expect(router.state.location.search).toBe('?page=2')
+    expect(router.state.historyAction).toBe('REPLACE')
+  })
+
+  it('never follows a next that leaves the site', async () => {
+    actions.signInWithPassword.mockResolvedValue(null)
+    const { router } = renderApp(`/login?next=${encodeURIComponent('//evil.example')}`)
+
+    await signIn()
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
+  })
+
+  it('disables the button while signing in', async () => {
+    let finish: (result: AuthResult) => void = () => undefined
+    actions.signInWithPassword.mockReturnValue(
+      new Promise<AuthResult>((resolve) => (finish = resolve)),
+    )
+    renderApp('/login')
+
+    await signIn()
+
+    expect(page().getByRole('button', { name: 'Signing in…' })).toBeDisabled()
+    finish('invalid_credentials')
+    expect(await page().findByRole('alert')).toBeInTheDocument()
+  })
+
+  it('gives one message for a wrong password or an unknown email, and focuses it (A49)', async () => {
+    actions.signInWithPassword.mockResolvedValue('invalid_credentials')
+    renderApp('/login')
+
+    await signIn()
+
+    const alert = await page().findByRole('alert')
+    expect(alert).toHaveTextContent('Email or password is incorrect.')
+    await waitFor(() => {
+      expect(alert).toHaveFocus()
+    })
+  })
+
+  it('says when the email still needs confirming (the accepted A49 exception)', async () => {
+    actions.signInWithPassword.mockResolvedValue('email_not_confirmed')
+    renderApp('/login')
+
+    await signIn()
+
+    expect(await page().findByRole('alert')).toHaveTextContent(/confirm your email first/i)
+  })
+
+  it('clears the previous error when trying again', async () => {
+    actions.signInWithPassword.mockResolvedValueOnce('invalid_credentials')
+    let finish: (result: AuthResult) => void = () => undefined
+    actions.signInWithPassword.mockReturnValueOnce(
+      new Promise<AuthResult>((resolve) => (finish = resolve)),
+    )
+    renderApp('/login')
+    await signIn()
+    expect(await page().findByRole('alert')).toBeInTheDocument()
+
+    await userEvent.setup().click(page().getByRole('button', { name: 'Sign in' }))
+
+    expect(page().queryByRole('alert')).not.toBeInTheDocument()
+    finish(null)
+  })
+
+  it('sends an already signed-in visitor to next', () => {
+    const { router } = renderApp('/login?next=%2Fliked', signedInAs('reader@example.com'))
+
+    expect(router.state.location.pathname).toBe('/liked')
+  })
+
+  it('links to forgot-password and sign-up', () => {
+    renderApp('/login')
+
+    expect(page().getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    )
+    expect(page().getByRole('link', { name: 'Create one' })).toHaveAttribute('href', '/signup')
+  })
+
+  it('shows the saved-password notice, even before the old session is gone (A53)', () => {
+    const { router } = renderApp('/login', signedInAs('reader@example.com'), {
+      passwordSaved: true,
+    })
+
+    expect(router.state.location.pathname).toBe('/login')
+    expect(page().getByRole('status')).toHaveTextContent(
+      'Your password is saved. Sign in with it to continue.',
+    )
+  })
+})

@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/settings.py -> parents[3] is the repo root, where `.env` lives.
@@ -60,6 +60,23 @@ class Settings(BaseSettings):
     # default, so a missing setting blocks cross-origin calls rather than opening
     # them. In `.env`, a JSON list: ["http://localhost:5173"].
     cors_allowed_origins: list[str] = []
+
+    # Supabase's secret key (sb_secret_...), for Auth's admin API: email sign-up
+    # (A52), and later the demo account and account deletion (plan Section 13).
+    # Optional so the API still starts without it; the endpoints that need it
+    # answer 503 instead. SecretStr keeps it out of logs and reprs.
+    supabase_secret_key: SecretStr | None = None
+    auth_admin_timeout_seconds: float = 5.0
+
+    # POST /auth/signup (A52). Limits are counted in memory per instance, so
+    # they reset when an instance restarts; this is accepted.
+    signup_limit_per_ip: int = 20
+    signup_limit_per_email: int = 5
+    signup_limit_window_seconds: float = 3600.0
+    # Creating an account is slower than finding an existing one (about 80 ms
+    # against 5 ms locally, measured 2026-12-20), so every answer waits until
+    # at least this long has passed. Tune against the hosted project (M9).
+    signup_min_response_seconds: float = 0.5
 
     @field_validator("database_url")
     @classmethod
