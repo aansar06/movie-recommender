@@ -86,8 +86,9 @@ function ChoosePasswordForm({ email }: { email: string }) {
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<AuthErrorKind | null>(null)
-  // The password is saved but other sessions may still be open.
-  const [othersOpen, setOthersOpen] = useState(false)
+  // The password is saved but a sign-out failed, so sessions may still be
+  // open: "others" after signing in again, "everywhere" when that failed too.
+  const [stuckSignOut, setStuckSignOut] = useState<'others' | 'everywhere' | null>(null)
 
   async function signOutOthers() {
     setPending(true)
@@ -96,7 +97,21 @@ function ChoosePasswordForm({ email }: { email: string }) {
     if (signedOut) {
       void navigate('/', { replace: true })
     } else {
-      setOthersOpen(true)
+      setStuckSignOut('others')
+    }
+  }
+
+  async function signOutAll() {
+    setPending(true)
+    const signedOut = await signOutEverywhere()
+    setPending(false)
+    if (signedOut) {
+      void navigate('/login', { replace: true, state: { passwordSaved: true } })
+    } else {
+      // A failed sign-out leaves the link session in this browser, still able
+      // to change the password without the current one (A53): do not move on
+      // as if it had ended.
+      setStuckSignOut('everywhere')
     }
   }
 
@@ -115,21 +130,28 @@ function ChoosePasswordForm({ email }: { email: string }) {
     if ((await signInWithPassword(email, password)) !== null) {
       // The password is saved, but this browser still holds the link session:
       // end every session and let the person sign in with the new password.
-      await signOutEverywhere()
-      void navigate('/login', { replace: true, state: { passwordSaved: true } })
+      await signOutAll()
       return
     }
     await signOutOthers()
   }
 
-  if (othersOpen) {
+  if (stuckSignOut) {
     return (
       <AuthCard title="Password saved">
         <FormAlert
-          id="others-error"
-          message="Your password is saved, but we couldn’t sign you out on your other devices."
+          id="sign-out-error"
+          message={
+            stuckSignOut === 'others'
+              ? 'Your password is saved, but we couldn’t sign you out on your other devices.'
+              : 'Your password is saved, but we couldn’t sign you out. Check your connection and try again.'
+          }
         />
-        <Button type="button" disabled={pending} onClick={() => void signOutOthers()}>
+        <Button
+          type="button"
+          disabled={pending}
+          onClick={() => void (stuckSignOut === 'others' ? signOutOthers() : signOutAll())}
+        >
           {pending ? 'Trying again…' : 'Try again'}
         </Button>
       </AuthCard>

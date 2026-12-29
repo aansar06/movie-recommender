@@ -101,6 +101,31 @@ describe('/set-password (A52)', () => {
     )
   })
 
+  it('stays put and retries if signing out everywhere fails too', async () => {
+    // Regression (PR #11 review): a failed sign-out keeps the link session in
+    // this browser, so the page must not go on as if it had ended (A53).
+    actions.choosePassword.mockResolvedValue(null)
+    actions.signInWithPassword.mockResolvedValue('network')
+    actions.signOutEverywhere.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const { router } = renderApp('/set-password', SIGNED_IN)
+
+    const user = await save()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /password is saved, but we couldn’t sign you out\. check your connection/i,
+    )
+    expect(router.state.location.pathname).toBe('/set-password')
+    await user.click(page().getByRole('button', { name: 'Try again' }))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/login')
+    })
+    expect(router.state.location.state).toEqual({ passwordSaved: true })
+    expect(actions.choosePassword).toHaveBeenCalledOnce()
+    expect(actions.signInWithPassword).toHaveBeenCalledOnce()
+    expect(actions.signOutEverywhere).toHaveBeenCalledTimes(2)
+    expect(actions.signOutOtherSessions).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['weak_password', /at least 8 characters/i],
     ['same_password', /different password/i],
