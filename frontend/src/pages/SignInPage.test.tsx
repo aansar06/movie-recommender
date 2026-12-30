@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -175,4 +175,29 @@ describe('/login', () => {
     expect(await page().findByRole('alert')).toHaveTextContent(/connection/i)
     expect(page().getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
   })
+
+  it('turns the Google button back on when Back restores the page from the cache', async () => {
+    actions.signInWithGoogle.mockReturnValue(new Promise(() => undefined))
+    renderApp('/login')
+    await userEvent.setup().click(page().getByRole('button', { name: 'Continue with Google' }))
+    expect(page().getByRole('button', { name: 'Opening Google…' })).toBeDisabled()
+
+    // A normal page load (persisted: false) changes nothing.
+    act(() => {
+      window.dispatchEvent(pageShow(false))
+    })
+    expect(page().getByRole('button', { name: 'Opening Google…' })).toBeDisabled()
+
+    act(() => {
+      window.dispatchEvent(pageShow(true))
+    })
+    expect(page().getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
+  })
 })
+
+/** jsdom has no PageTransitionEvent constructor; build the event by hand. */
+function pageShow(persisted: boolean): Event {
+  const event = new Event('pageshow')
+  Object.defineProperty(event, 'persisted', { value: persisted })
+  return event
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { signInWithGoogle } from '@/auth/auth-actions'
 import { AUTH_ERROR_MESSAGES, type AuthErrorKind } from '@/auth/auth-errors'
@@ -13,6 +13,19 @@ import { Button } from '@/components/ui/button'
 export function GoogleSignIn({ next }: { next: string }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<AuthErrorKind | null>(null)
+
+  // Going Back from Google can show this page from the browser's back/forward
+  // cache, exactly as it was left: still "Opening Google…" and disabled. The
+  // page then never re-renders on its own, so turn the button back on.
+  useEffect(() => {
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) setPending(false)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [])
 
   async function start() {
     setPending(true)
