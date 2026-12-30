@@ -31,9 +31,33 @@ export async function exchangeCodeForSession(code: string): Promise<ExchangeResu
   return error.code !== undefined && TOO_LATE_CODES.has(error.code) ? 'too_late' : 'failed'
 }
 
-/** Where email links land: the callback exchanges their one-time code (A44). */
-export function callbackUrl(next = '/'): string {
-  return `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`
+/**
+ * Where email links and Google sign-ins land: the callback exchanges their
+ * one-time code (A44). Google returns are marked `via=google`, because Supabase
+ * reports a cancelled Google sign-in as `error=access_denied`, which email
+ * links also use, and the callback words the two differently.
+ */
+export function callbackUrl(next = '/', via?: 'google'): string {
+  const marker = via ? `&via=${via}` : ''
+  return `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}${marker}`
+}
+
+/**
+ * Google sign-in (plan Section 13): supabase-js sends the browser to Google,
+ * which returns through Supabase to /auth/callback with a one-time code (PKCE,
+ * A45). A Google email that matches an existing account joins it (A55).
+ * Resolves only if the browser could not be sent.
+ */
+export async function signInWithGoogle(next: string): Promise<AuthResult> {
+  try {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: callbackUrl(next, 'google') },
+    })
+    return error ? toAuthErrorKind(error) : null
+  } catch (error) {
+    return toAuthErrorKind(error)
+  }
 }
 
 /**

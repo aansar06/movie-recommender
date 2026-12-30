@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { exchangeCodeForSession } from '@/auth/auth-actions'
-import { type LinkError, readLinkError } from '@/auth/link-errors'
+import { type LinkError, readGoogleError, readLinkError } from '@/auth/link-errors'
 import { safeRedirectPath } from '@/auth/redirect'
 import { buttonVariants } from '@/components/ui/button'
 
-type Failure = LinkError | 'exchange_failed' | 'exchange_too_late'
+type Failure = LinkError | 'exchange_failed' | 'exchange_too_late' | 'google_cancelled' | 'google_failed'
 
 const MESSAGES: Record<Failure, { title: string; body: string }> = {
   expired: {
@@ -32,22 +32,39 @@ const MESSAGES: Record<Failure, { title: string; body: string }> = {
       'Links only work in the browser where you asked for them. Open it there, or ask ' +
       'for a new link.',
   },
+  // Returns from Google sign-in (marked via=google) have no link to renew.
+  google_cancelled: {
+    title: 'Google sign-in was cancelled',
+    body: 'You weren’t signed in. Try again, or sign in with your email.',
+  },
+  google_failed: {
+    title: 'We couldn’t sign you in with Google',
+    body: 'Try again, or sign in with your email.',
+  },
 }
 
 /**
- * Finishes every sign-in that arrives by email link (plan Section 21, A44,
- * A45): exchanges the one-time code for a session, then goes to `next`, which
- * must stay on this site (A42). A link that carries an error signs no one in.
+ * Finishes every sign-in that arrives by email link or returns from Google
+ * (plan Section 21, A44, A45): exchanges the one-time code for a session, then
+ * goes to `next`, which must stay on this site (A42). A return that carries an
+ * error signs no one in.
  */
 export function AuthCallbackPage() {
   const location = useLocation()
   const navigate = useNavigate()
   // Decided before any effect runs: a link that carries an error, or no code
   // at all, never reaches the exchange.
+  const viaGoogle = new URLSearchParams(location.search).get('via') === 'google'
   const [failure, setFailure] = useState<Failure | null>(() => {
-    const linkError = readLinkError(location.search, location.hash)
-    if (linkError) return linkError
-    return new URLSearchParams(location.search).get('code') ? null : 'invalid'
+    if (viaGoogle) {
+      const googleError = readGoogleError(location.search, location.hash)
+      if (googleError) return `google_${googleError}`
+    } else {
+      const linkError = readLinkError(location.search, location.hash)
+      if (linkError) return linkError
+    }
+    if (new URLSearchParams(location.search).get('code')) return null
+    return viaGoogle ? 'google_failed' : 'invalid'
   })
   // A code works once; React's StrictMode runs effects twice in development.
   const started = useRef(false)
@@ -62,11 +79,13 @@ export function AuthCallbackPage() {
     void exchangeCodeForSession(code).then((result) => {
       if (result === 'ok') {
         void navigate(safeRedirectPath(params.get('next')), { replace: true })
+      } else if (viaGoogle) {
+        setFailure('google_failed')
       } else {
         setFailure(result === 'too_late' ? 'exchange_too_late' : 'exchange_failed')
       }
     })
-  }, [failure, location.search, navigate])
+  }, [failure, location.search, navigate, viaGoogle])
 
   // Move focus to the error so keyboard and screen-reader users land on it.
   useEffect(() => {
@@ -94,9 +113,11 @@ export function AuthCallbackPage() {
         <Link to="/login" className={buttonVariants()}>
           Sign in
         </Link>
-        <Link to="/forgot-password" className={buttonVariants({ variant: 'outline' })}>
-          Reset password
-        </Link>
+        {!viaGoogle && (
+          <Link to="/forgot-password" className={buttonVariants({ variant: 'outline' })}>
+            Reset password
+          </Link>
+        )}
       </div>
     </main>
   )

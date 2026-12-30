@@ -7,11 +7,15 @@ import { safeRedirectPath } from '@/auth/redirect'
 import { useAuth } from '@/auth/useAuth'
 import { AuthCard } from '@/components/auth/AuthCard'
 import { FormAlert } from '@/components/auth/FormAlert'
+import { GoogleSignIn } from '@/components/auth/GoogleSignIn'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-/** Email and password sign-in; afterwards, back to a safe `next` (A42). */
+/**
+ * Google first, then email and password (plan Section 12); afterwards, back to
+ * a safe `next` (A42).
+ */
 export function SignInPage() {
   const auth = useAuth()
   const navigate = useNavigate()
@@ -51,6 +55,7 @@ export function SignInPage() {
 
   return (
     <AuthCard title="Sign in">
+      <GoogleSignIn next={destination} />
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
         {passwordSaved && !error && (
           <p role="status" className="text-sm">
@@ -91,7 +96,7 @@ export function SignInPage() {
             }}
           />
         </div>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending}>
           {pending ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>

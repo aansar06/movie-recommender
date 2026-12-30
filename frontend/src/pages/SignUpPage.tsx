@@ -6,6 +6,7 @@ import { AUTH_ERROR_MESSAGES, type AuthErrorKind } from '@/auth/auth-errors'
 import { useAuth } from '@/auth/useAuth'
 import { AuthCard } from '@/components/auth/AuthCard'
 import { FormAlert } from '@/components/auth/FormAlert'
+import { GoogleSignIn } from '@/components/auth/GoogleSignIn'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -51,6 +52,9 @@ export function SignUpPage() {
 
   return (
     <AuthCard title="Create an account">
+      {/* A new Google user gets an account on first sign-in; an existing one
+          just signs in (A55). Either way the person lands home. */}
+      <GoogleSignIn next="/" />
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
         <FormAlert id="signup-error" message={error ? AUTH_ERROR_MESSAGES[error] : null} />
         <div className="flex flex-col gap-2">
@@ -71,7 +75,7 @@ export function SignUpPage() {
             We’ll email you a link. You’ll choose a password after opening it.
           </p>
         </div>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending}>
           {pending ? 'Sending link…' : 'Continue'}
         </Button>
       </form>

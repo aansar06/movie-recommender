@@ -8,6 +8,7 @@ import { renderApp, signedInAs } from '@/test/render-app'
 const actions = vi.hoisted(() => ({
   signUp: vi.fn(),
   signInWithPassword: vi.fn(),
+  signInWithGoogle: vi.fn(),
   signOutLocally: vi.fn(),
   exchangeCodeForSession: vi.fn(),
 }))
@@ -141,5 +142,37 @@ describe('/login', () => {
     expect(page().getByRole('status')).toHaveTextContent(
       'Your password is saved. Sign in with it to continue.',
     )
+  })
+
+  it('offers Google first, returning to next afterwards', async () => {
+    actions.signInWithGoogle.mockReturnValue(new Promise(() => undefined))
+    renderApp('/login?next=%2Flikes')
+
+    const buttons = page().getAllByRole('button')
+    expect(buttons[0]).toHaveAccessibleName('Continue with Google')
+    await userEvent.setup().click(buttons[0])
+
+    expect(actions.signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/likes')
+    // The browser is leaving for Google; no second click.
+    expect(page().getByRole('button', { name: 'Opening Google…' })).toBeDisabled()
+  })
+
+  it('hands Google only a safe next (A42)', async () => {
+    actions.signInWithGoogle.mockReturnValue(new Promise(() => undefined))
+    renderApp(`/login?next=${encodeURIComponent('https://evil.example/')}`)
+
+    await userEvent.setup().click(page().getByRole('button', { name: 'Continue with Google' }))
+
+    expect(actions.signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/')
+  })
+
+  it('says so if Google sign-in cannot start', async () => {
+    actions.signInWithGoogle.mockResolvedValue('network' satisfies AuthResult)
+    renderApp('/login')
+
+    await userEvent.setup().click(page().getByRole('button', { name: 'Continue with Google' }))
+
+    expect(await page().findByRole('alert')).toHaveTextContent(/connection/i)
+    expect(page().getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
   })
 })
