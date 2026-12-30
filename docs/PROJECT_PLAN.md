@@ -833,6 +833,7 @@ Eleven milestones, each building on the previous ones. Break every milestone int
 ### Milestone 4: Browsing
 
 - Install the design skills and apply their split (Section 12); establish the movie-app visual direction.
+- Restyle the "Continue with Google" button to follow Google's sign-in branding guidelines (the official "G" logo, approved colours and wording, no altered logo). Milestone 9's consent-screen publishing depends on it, because Google reviews the app's branding (A54).
 - Home (live search + rows), movie detail, TMDB attribution in footer and About.
 - Movie endpoints (search, trending, top-rated, details).
 - **Done when:** search and browsing work against the local catalog and live TMDB; responsive and keyboard-accessible.
@@ -1025,7 +1026,7 @@ These resolve contradictions and gaps found when the plan was first reviewed. Wh
 - M9: delete accounts that never signed in after a set time: how long, and which job runs it (A52).
 - M9: check that the callback's "Links only work for a few minutes after you ask for them" still matches the hosted project's link expiry (the PKCE sign-in window, about 5 minutes locally), and reword it if not (A45).
 - M9: the rate limiter must key on the real client IP from Cloud Run's forwarding header (`X-Forwarded-For`), not the load balancer's address, and must not trust a value a client can forge (A52).
-- M9: create the production Google client (A54) and publish its consent screen. Publishing needs a homepage URL and a privacy policy URL, and the app has neither page yet, so decide where they live. While the screen stays in Testing, only the test users added to it can sign in with Google. Also check whether Google asks for brand or domain verification for the Vercel domain.
+- M9: create the production Google client (A54) and publish its consent screen. Publishing needs a homepage URL and a privacy policy URL, and the app has neither page yet, so decide where they live. While the screen stays in Testing, only the test users added to it can sign in with Google. Also check whether Google asks for brand or domain verification for the Vercel domain, and that the Google button meets the branding guidelines (Milestone 4).
 
 ### Glossary
 
