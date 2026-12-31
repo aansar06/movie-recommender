@@ -20,6 +20,8 @@ from app.core.openapi import use_error_shape_for_validation_errors
 from app.core.rate_limit import RateLimiter
 from app.core.settings import Settings, get_settings
 from app.db.session import create_engine
+from app.repositories.demo_lock import PostgresDemoLock
+from app.services.demo import DemoService
 from app.services.signup import SignupService
 from app.supabase_auth.admin import AuthAdminClient
 
@@ -62,18 +64,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Email sign-up (A52). The limiters live as long as the app: in memory,
     # per instance.
+    auth_admin = AuthAdminClient(
+        settings.supabase_url,
+        settings.supabase_secret_key,
+        http_client,
+        settings.auth_admin_timeout_seconds,
+    )
     app.state.signup_service = SignupService(
-        admin=AuthAdminClient(
-            settings.supabase_url,
-            settings.supabase_secret_key,
-            http_client,
-            settings.auth_admin_timeout_seconds,
-        ),
+        admin=auth_admin,
         ip_limiter=RateLimiter(settings.signup_limit_per_ip, settings.signup_limit_window_seconds),
         email_limiter=RateLimiter(
             settings.signup_limit_per_email, settings.signup_limit_window_seconds
         ),
         min_response_seconds=settings.signup_min_response_seconds,
+    )
+    # "Try the demo" (A56). Clicks take turns through Postgres, so the turn
+    # holds across instances; the per-IP limit is in memory per instance.
+    app.state.demo_service = DemoService(
+        admin=auth_admin,
+        lock=PostgresDemoLock(engine, settings.demo_lock_wait_seconds),
+        ip_limiter=RateLimiter(settings.demo_limit_per_ip, settings.demo_limit_window_seconds),
+        user_id=settings.demo_user_id,
+        email=settings.demo_email,
     )
 
     # Order matters: the middleware added last runs outermost. CORS must wrap

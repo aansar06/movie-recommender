@@ -7,6 +7,7 @@ Later milestones add the TMDB key, recommender weights and so on.
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -77,6 +78,18 @@ class Settings(BaseSettings):
     # against 5 ms locally, measured 2026-12-20), so every answer waits until
     # at least this long has passed. Tune against the hosted project (M9).
     signup_min_response_seconds: float = 0.5
+
+    # The demo account (A56). A fixed id rather than a lookup by email, because
+    # a demo user could change the email; POST /demo/session creates the
+    # account with this id if it is missing. example.com receives no mail.
+    demo_user_id: UUID = UUID("00000000-0000-4000-a000-00000000de30")
+    demo_email: str = "demo@example.com"
+    # Per IP, in memory per instance like the sign-up limits (A52, A56).
+    demo_limit_per_ip: int = 20
+    demo_limit_window_seconds: float = 3600.0
+    # Clicks take turns (A56); a click waits this long for the one before it,
+    # then answers 503 rather than holding the request open.
+    demo_lock_wait_seconds: float = 10.0
 
     @field_validator("database_url")
     @classmethod
