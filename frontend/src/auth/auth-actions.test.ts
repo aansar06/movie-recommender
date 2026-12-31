@@ -12,6 +12,7 @@ const auth = vi.hoisted(() => ({
   signInWithOAuth: vi.fn(),
   signOut: vi.fn(),
   exchangeCodeForSession: vi.fn(),
+  setSession: vi.fn(),
 }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth } }))
 
@@ -26,9 +27,11 @@ const {
   signOutEverywhere,
   signOutOtherSessions,
   signUp,
+  startDemo,
 } = await import('@/auth/auth-actions')
 
 const SIGNUP = 'http://api.test/api/v1/auth/signup'
+const DEMO = 'http://api.test/api/v1/demo/session'
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -48,7 +51,49 @@ function signupEndpoint(status = 204, body?: object) {
   return bodies
 }
 
+function demoEndpoint(status = 200, body: object = TOKENS) {
+  server.use(http.post(DEMO, () => HttpResponse.json(body, { status })))
+}
+
+const TOKENS = { access_token: 'demo-access', refresh_token: 'demo-refresh' }
+
 describe('auth actions', () => {
+  it('starts the demo with the session the API returns (A56)', async () => {
+    demoEndpoint()
+    auth.setSession.mockResolvedValue({ data: {}, error: null })
+
+    expect(await startDemo()).toBeNull()
+
+    expect(auth.setSession).toHaveBeenCalledExactlyOnceWith(TOKENS)
+  })
+
+  it.each([
+    [503, 'demo_busy', 'demo_busy'],
+    [503, 'demo_unavailable', 'demo_unavailable'],
+    [429, 'rate_limited', 'rate_limited'],
+  ] as const)('reports a %i %s from the demo endpoint', async (status, code, kind) => {
+    demoEndpoint(status, { code, message: 'refused' })
+
+    expect(await startDemo()).toBe(kind)
+    expect(auth.setSession).not.toHaveBeenCalled()
+  })
+
+  it('reports the demo endpoint being unreachable', async () => {
+    server.use(http.post(DEMO, () => HttpResponse.error()))
+
+    expect(await startDemo()).toBe('network')
+  })
+
+  it('reports Supabase refusing the demo session', async () => {
+    demoEndpoint()
+    auth.setSession.mockResolvedValue({
+      data: {},
+      error: { name: 'AuthRetryableFetchError', status: 0 },
+    })
+
+    expect(await startDemo()).toBe('network')
+  })
+
   it('builds the callback URL on this site, with an encoded next', () => {
     expect(callbackUrl('/set-password')).toBe(
       `${window.location.origin}/auth/callback?next=%2Fset-password`,

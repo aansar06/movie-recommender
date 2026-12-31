@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/useAuth'
 import { AuthCard } from '@/components/auth/AuthCard'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { GoogleSignIn } from '@/components/auth/GoogleSignIn'
+import { TryDemo } from '@/components/auth/TryDemo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -79,6 +80,7 @@ export function SignUpPage() {
           {pending ? 'Sending link…' : 'Continue'}
         </Button>
       </form>
+      <TryDemo next="/" />
       <p className="text-sm text-muted-foreground">
         Already have an account?{' '}
         <Link to="/login" className="underline">
