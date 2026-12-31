@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import jwt
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import text
@@ -90,7 +91,7 @@ async def test_the_first_click_creates_the_account_and_returns_a_working_session
         signed_in = await me(client, response.json()["access_token"])
 
     assert signed_in.status_code == 200
-    assert signed_in.json()["user_id"] == str(demo_id)
+    assert signed_in.json() == {"user_id": str(demo_id), "is_demo": True}
     row = await account(demo_id)
     assert row["email"] == demo_email(demo_id)
     assert row["email_confirmed_at"] is not None
@@ -119,6 +120,39 @@ async def test_a_demo_session_cannot_change_the_email(
     assert response.status_code == 422, response.text
     assert response.json()["error_code"] == "user_sso_managed"
     assert (await account(demo_id))["email"] == demo_email(demo_id)
+
+
+async def test_a_demo_session_cannot_set_a_password(demo_id: UUID, http: httpx.AsyncClient) -> None:
+    async with api_client(demo_app(demo_id)) as client:
+        session = (await client.post("/api/v1/demo/session")).json()
+    claims = jwt.decode(session["access_token"], options={"verify_signature": False})
+    headers = {
+        "apikey": local_keys().publishable,
+        "Authorization": f"Bearer {session['access_token']}",
+    }
+
+    # /set-password shows its form only for a fresh emailed-link sign-in (A53);
+    # the demo session signed in with a password.
+    assert [entry["method"] for entry in claims["amr"]] == ["password"]
+
+    # Supabase refuses too: the lock blocks password changes (A56) ...
+    locked = await http.put(f"{AUTH}/user", headers=headers, json={"password": "new-password-1"})
+    assert locked.status_code == 422, locked.text
+    assert locked.json()["error_code"] == "user_sso_managed"
+
+    # ... and even unlocked, it asks for the current password (A53), which
+    # was random and thrown away.
+    engine = create_engine(make_settings())
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("select private.unlock_demo_account(:id)"), {"id": demo_id}
+            )
+    finally:
+        await engine.dispose()
+    unlocked = await http.put(f"{AUTH}/user", headers=headers, json={"password": "new-password-1"})
+    assert unlocked.status_code == 400, unlocked.text
+    assert unlocked.json()["error_code"] == "current_password_required"
 
 
 async def test_the_next_click_puts_back_a_changed_email_and_password(

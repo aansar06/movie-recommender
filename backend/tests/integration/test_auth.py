@@ -31,7 +31,7 @@ async def test_real_access_token_reaches_me(user: LocalUser) -> None:
         )
 
     assert response.status_code == 200, response.text
-    assert response.json() == {"user_id": str(user.id)}
+    assert response.json() == {"user_id": str(user.id), "is_demo": False}
 
 
 async def test_real_access_token_is_es256_with_the_expected_claims(user: LocalUser) -> None:

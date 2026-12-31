@@ -85,6 +85,7 @@ export interface paths {
          * @description The signed-in user's id, taken from the verified token (plan Section 20, Milestone 2).
          *
          *     A test route for the auth dependency; later endpoints under /me build on it.
+         *     `is_demo` tells the frontend this is the shared demo account (A56).
          */
         get: operations["me_api_v1_me_get"];
         put?: never;
@@ -135,6 +136,8 @@ export interface components {
         };
         /** MeResponse */
         MeResponse: {
+            /** Is Demo */
+            is_demo: boolean;
             /**
              * User Id
              * Format: uuid

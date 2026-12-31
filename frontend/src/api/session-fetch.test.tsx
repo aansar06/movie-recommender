@@ -42,7 +42,7 @@ function meAcceptingOnlyFreshToken() {
       const authorization = request.headers.get('Authorization')
       seen.push(authorization)
       return authorization === 'Bearer fresh'
-        ? HttpResponse.json({ user_id: USER_ID })
+        ? HttpResponse.json({ user_id: USER_ID, is_demo: false })
         : HttpResponse.json(INVALID_TOKEN, { status: 401 })
     }),
   )
@@ -66,7 +66,7 @@ describe('refresh once on 401 invalid_token (A40)', () => {
 
     const me = await unwrap(createApiClient(API, session).GET('/api/v1/me'))
 
-    expect(me).toEqual({ user_id: USER_ID })
+    expect(me).toEqual({ user_id: USER_ID, is_demo: false })
     expect(seen).toEqual(['Bearer stale', 'Bearer fresh'])
     expect(session.refreshAccessToken).toHaveBeenCalledOnce()
     expect(session.onSessionExpired).not.toHaveBeenCalled()

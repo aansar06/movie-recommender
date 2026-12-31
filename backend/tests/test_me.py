@@ -2,7 +2,8 @@
 
 import pytest
 
-from tests.conftest import api_client
+from app.main import create_app
+from tests.conftest import api_client, make_settings
 from tests.tokens import USER_ID, SigningKey, make_token, mocked_jwks
 
 pytestmark = pytest.mark.anyio
@@ -17,7 +18,21 @@ async def test_me_returns_the_token_user() -> None:
             )
 
     assert response.status_code == 200
-    assert response.json() == {"user_id": str(USER_ID)}
+    assert response.json() == {"user_id": str(USER_ID), "is_demo": False}
+
+
+async def test_me_flags_the_demo_account() -> None:
+    # A56: the demo account is recognised by its fixed id from settings.
+    key = SigningKey("key-1")
+    app = create_app(make_settings(demo_user_id=USER_ID))
+    with mocked_jwks(key):
+        async with api_client(app) as client:
+            response = await client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {make_token(key)}"}
+            )
+
+    assert response.status_code == 200
+    assert response.json() == {"user_id": str(USER_ID), "is_demo": True}
 
 
 async def test_me_without_a_token_is_not_authenticated() -> None:
@@ -54,7 +69,7 @@ async def test_me_ignores_a_user_id_in_the_query_string() -> None:
                 headers={"Authorization": f"Bearer {make_token(key)}"},
             )
 
-    assert response.json() == {"user_id": str(USER_ID)}
+    assert response.json() == {"user_id": str(USER_ID), "is_demo": False}
 
 
 async def test_me_documents_the_bearer_scheme_in_openapi() -> None:

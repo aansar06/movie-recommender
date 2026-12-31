@@ -46,13 +46,14 @@ describe('api wiring to supabase-js (A40)', () => {
     server.use(
       http.get(ME, ({ request }) =>
         request.headers.get('Authorization') === 'Bearer fresh'
-          ? HttpResponse.json({ user_id: '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b' })
+          ? HttpResponse.json({ user_id: '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b', is_demo: false })
           : HttpResponse.json({ code: 'invalid_token', message: 'expired' }, { status: 401 }),
       ),
     )
 
     await expect(unwrap(api.GET('/api/v1/me'))).resolves.toEqual({
       user_id: '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+      is_demo: false,
     })
     expect(auth.signOut).not.toHaveBeenCalled()
   })

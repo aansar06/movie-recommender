@@ -33,14 +33,14 @@ describe('API client token (A37)', () => {
     server.use(
       http.get(ME, ({ request }) => {
         authorization = request.headers.get('Authorization')
-        return HttpResponse.json({ user_id: USER_ID })
+        return HttpResponse.json({ user_id: USER_ID, is_demo: false })
       }),
     )
 
     const me = await unwrap(clientWithToken('access-token-123').GET('/api/v1/me'))
 
     expect(authorization).toBe('Bearer access-token-123')
-    expect(me).toEqual({ user_id: USER_ID })
+    expect(me).toEqual({ user_id: USER_ID, is_demo: false })
   })
 
   it('sends no Authorization header when signed out', async () => {
@@ -63,7 +63,7 @@ describe('API client token (A37)', () => {
     server.use(
       http.get(ME, ({ request }) => {
         seen.push(request.headers.get('Authorization'))
-        return HttpResponse.json({ user_id: USER_ID })
+        return HttpResponse.json({ user_id: USER_ID, is_demo: false })
       }),
     )
     const client = createApiClient(API, {
