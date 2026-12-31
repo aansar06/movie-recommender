@@ -8,6 +8,7 @@ import { renderApp, signedInAs } from '@/test/render-app'
 const actions = vi.hoisted(() => ({
   signUp: vi.fn(),
   signInWithPassword: vi.fn(),
+  signInWithGoogle: vi.fn(),
   signOutLocally: vi.fn(),
   exchangeCodeForSession: vi.fn(),
 }))
@@ -169,5 +170,17 @@ describe('/signup "Send again" (A52)', () => {
 
     expect(await page().findByRole('alert')).toHaveTextContent(/too many attempts/i)
     expect(page().getByRole('button', { name: 'Send again' })).toBeEnabled()
+  })
+
+  it('offers Google first, which goes home afterwards', async () => {
+    actions.signInWithGoogle.mockReturnValue(new Promise(() => undefined))
+    renderApp('/signup')
+
+    const buttons = page().getAllByRole('button')
+    expect(buttons[0]).toHaveAccessibleName('Continue with Google')
+    await userEvent.setup().click(buttons[0])
+
+    expect(actions.signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/')
+    expect(actions.signUp).not.toHaveBeenCalled()
   })
 })

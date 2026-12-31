@@ -8,13 +8,16 @@ No email is sent: the rejected requests stop before Auth sends anything, and
 the endpoint's admin-API call sends none. So CI still needs no test inbox (A35).
 """
 
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import text
 
+from app.db.session import create_engine
 from app.main import create_app
 from tests.conftest import LOCAL_SUPABASE_URL, api_client, make_settings
 from tests.integration.local_auth import local_keys
@@ -95,3 +98,24 @@ async def test_the_endpoint_creates_a_confirmed_account_once(http: httpx.AsyncCl
         assert user["app_metadata"]["provider"] == "email"
     finally:
         await delete(http, user)
+
+
+@pytest.mark.parametrize(
+    ("provider", "allowed"),
+    [("google", True), ("email", False)],
+)
+async def test_the_hook_lets_google_sign_ups_through(provider: str, allowed: bool) -> None:
+    # A52: the hook closes public email sign-up only. Google sign-ups reach it
+    # with the provider "google" (checked live 2026-12-30) and must pass.
+    event = {"user": {"email": "hook-probe@example.com", "app_metadata": {"provider": provider}}}
+    engine = create_engine(make_settings())
+    try:
+        async with engine.connect() as connection:
+            result = await connection.scalar(
+                text("select private.before_user_created(cast(:event as jsonb))"),
+                {"event": json.dumps(event)},
+            )
+    finally:
+        await engine.dispose()
+
+    assert (result == {}) is allowed, result

@@ -62,3 +62,16 @@ def test_every_auth_email_says_it_can_be_ignored() -> None:
 def test_password_changes_need_the_current_password() -> None:
     # Except for sessions from an emailed link (plan Section 21, A53).
     assert auth_config()["email"]["require_current_password"] is True
+
+
+def test_google_sign_in_is_on_and_its_client_comes_from_the_environment() -> None:
+    # The local client's ID and secret live in the repo-root .env, never in
+    # this committed file (plan Sections 13 and 17, A54).
+    google = auth_config()["external"]["google"]
+
+    assert google["enabled"] is True
+    assert google["client_id"] == "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+    assert google["secret"] == "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+    # The nonce check guards ID-token sign-in; the app uses the redirect flow.
+    assert google["skip_nonce_check"] is False
+    assert google["email_optional"] is False

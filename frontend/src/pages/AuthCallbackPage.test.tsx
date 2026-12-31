@@ -111,4 +111,72 @@ describe('/auth/callback (A44, A45)', () => {
       '/forgot-password',
     )
   })
+
+  describe('returning from Google', () => {
+    it('exchanges the code, then goes to a safe next', async () => {
+      actions.exchangeCodeForSession.mockResolvedValue('ok')
+
+      const { router } = renderApp('/auth/callback?code=one-time&next=%2Flikes&via=google')
+
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/likes')
+      })
+      expect(actions.exchangeCodeForSession).toHaveBeenCalledExactlyOnceWith('one-time')
+    })
+
+    it.each(['https://evil.example/', '//evil.example', '/\\evil.example', 'javascript:alert(1)'])(
+      'still never follows a next that leaves the site (A42): %s',
+      async (next) => {
+        actions.exchangeCodeForSession.mockResolvedValue('ok')
+
+        const { router } = renderApp(
+          `/auth/callback?code=one-time&next=${encodeURIComponent(next)}&via=google`,
+        )
+
+        await waitFor(() => {
+          expect(router.state.location.pathname).toBe('/')
+        })
+        expect(router.state.location.search).toBe('')
+      },
+    )
+
+    it('says a cancelled sign-in was cancelled, and signs no one in', async () => {
+      renderApp('/auth/callback?error=access_denied&error_description=&next=%2F&via=google')
+
+      const heading = await screen.findByRole('heading', { name: 'Google sign-in was cancelled' })
+      await waitFor(() => {
+        expect(heading).toHaveFocus()
+      })
+      const main = within(screen.getByRole('main'))
+      expect(main.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
+      // No link to renew, so no reset-password way out.
+      expect(main.queryByRole('link', { name: 'Reset password' })).not.toBeInTheDocument()
+      expect(actions.exchangeCodeForSession).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['an error from Supabase', '?error=server_error&error_code=unexpected_failure&via=google'],
+      ['no code at all', '?next=%2F&via=google'],
+    ])('says Google sign-in failed after %s', async (_, search) => {
+      renderApp(`/auth/callback${search}`)
+
+      expect(
+        await screen.findByRole('heading', { name: 'We couldn’t sign you in with Google' }),
+      ).toBeInTheDocument()
+      expect(actions.exchangeCodeForSession).not.toHaveBeenCalled()
+    })
+
+    it.each(['failed', 'too_late'])(
+      'says Google sign-in failed when the exchange ends %s',
+      async (result) => {
+        actions.exchangeCodeForSession.mockResolvedValue(result)
+
+        renderApp('/auth/callback?code=one-time&via=google')
+
+        expect(
+          await screen.findByRole('heading', { name: 'We couldn’t sign you in with Google' }),
+        ).toBeInTheDocument()
+      },
+    )
+  })
 })

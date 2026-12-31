@@ -36,6 +36,16 @@ make migrate
 
 `supabase status` prints the local database URL if you need it again.
 
+### Google sign-in (optional)
+
+Email sign-in works with no extra setup. For Google sign-in locally, create your own OAuth client once:
+
+1. In Google Cloud, set up the OAuth consent screen (External, in Testing) and add your Google account as a test user.
+2. Create an OAuth client of type **Web application** with the JavaScript origin `http://localhost:5173` and the redirect URI `http://127.0.0.1:54321/auth/v1/callback`.
+3. Put its ID and secret in `.env` as `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`, then restart with `supabase stop && supabase start`.
+
+This client is for local use only; production has its own (plan A54).
+
 ### Everyday commands
 
 | Command | Does |

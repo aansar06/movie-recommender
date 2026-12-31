@@ -9,6 +9,7 @@ const auth = vi.hoisted(() => ({
   resetPasswordForEmail: vi.fn(),
   updateUser: vi.fn(),
   signInWithPassword: vi.fn(),
+  signInWithOAuth: vi.fn(),
   signOut: vi.fn(),
   exchangeCodeForSession: vi.fn(),
 }))
@@ -19,6 +20,7 @@ const {
   choosePassword,
   exchangeCodeForSession,
   requestPasswordReset,
+  signInWithGoogle,
   signInWithPassword,
   signOutLocally,
   signOutEverywhere,
@@ -51,6 +53,26 @@ describe('auth actions', () => {
     expect(callbackUrl('/set-password')).toBe(
       `${window.location.origin}/auth/callback?next=%2Fset-password`,
     )
+    expect(callbackUrl('/a?b=1', 'google')).toBe(
+      `${window.location.origin}/auth/callback?next=%2Fa%3Fb%3D1&via=google`,
+    )
+  })
+
+  it('sends Google sign-in back through the callback, marked as Google', async () => {
+    auth.signInWithOAuth.mockResolvedValue({ data: { url: 'https://g.test' }, error: null })
+
+    expect(await signInWithGoogle('/likes')).toBeNull()
+
+    expect(auth.signInWithOAuth).toHaveBeenCalledExactlyOnceWith({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/auth/callback?next=%2Flikes&via=google` },
+    })
+  })
+
+  it('reports Google sign-in failing to start instead of crashing', async () => {
+    auth.signInWithOAuth.mockRejectedValue({ name: 'AuthRetryableFetchError', status: 0 })
+
+    expect(await signInWithGoogle('/')).toBe('network')
   })
 
   it('signs up through the API, then emails a link to /set-password (A52)', async () => {
