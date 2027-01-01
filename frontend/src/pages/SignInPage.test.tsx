@@ -9,6 +9,7 @@ const actions = vi.hoisted(() => ({
   signUp: vi.fn(),
   signInWithPassword: vi.fn(),
   signInWithGoogle: vi.fn(),
+  startDemo: vi.fn(),
   signOutLocally: vi.fn(),
   exchangeCodeForSession: vi.fn(),
 }))
@@ -192,6 +193,63 @@ describe('/login', () => {
       window.dispatchEvent(pageShow(true))
     })
     expect(page().getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
+  })
+
+  it('offers the demo, which signs in and returns to next (A56)', async () => {
+    actions.startDemo.mockResolvedValue(null)
+    const { router } = renderApp('/login?next=%2Fliked')
+
+    await userEvent.setup().click(page().getByRole('button', { name: 'Try the demo' }))
+
+    expect(actions.startDemo).toHaveBeenCalledOnce()
+    expect(actions.signInWithPassword).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/liked')
+    })
+  })
+
+  it('hands the demo only a safe next (A42)', async () => {
+    actions.startDemo.mockResolvedValue(null)
+    const { router } = renderApp(`/login?next=${encodeURIComponent('https://evil.example/')}`)
+
+    await userEvent.setup().click(page().getByRole('button', { name: 'Try the demo' }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
+  })
+
+  it('disables the demo button while the demo starts', async () => {
+    let finish: (result: AuthResult) => void = () => undefined
+    actions.startDemo.mockReturnValue(
+      new Promise<AuthResult>((resolve) => {
+        finish = resolve
+      }),
+    )
+    renderApp('/login')
+
+    await userEvent.setup().click(page().getByRole('button', { name: 'Try the demo' }))
+
+    expect(page().getByRole('button', { name: 'Starting the demo…' })).toBeDisabled()
+    act(() => {
+      finish('demo_busy')
+    })
+    expect(await page().findByRole('button', { name: 'Try the demo' })).toBeEnabled()
+  })
+
+  it.each([
+    ['demo_busy', /the demo is busy right now/i],
+    ['demo_unavailable', /the demo is temporarily unavailable/i],
+    ['rate_limited', /too many attempts/i],
+    ['network', /couldn’t reach the server/i],
+  ] as const)('explains a demo that fails with %s and stays on the page', async (kind, text) => {
+    actions.startDemo.mockResolvedValue(kind)
+    const { router } = renderApp('/login')
+
+    await userEvent.setup().click(page().getByRole('button', { name: 'Try the demo' }))
+
+    expect(await page().findByRole('alert')).toHaveTextContent(text)
+    expect(router.state.location.pathname).toBe('/login')
   })
 })
 

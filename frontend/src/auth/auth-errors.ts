@@ -13,6 +13,8 @@ export type AuthErrorKind =
   | 'invalid_email'
   | 'rate_limited'
   | 'signup_unavailable'
+  | 'demo_busy'
+  | 'demo_unavailable'
   | 'network'
   | 'unknown'
 
@@ -36,6 +38,10 @@ const KIND_BY_CODE: Partial<Record<string, AuthErrorKind>> = {
   // A 503 from the sign-up endpoint: temporary, like A40's auth_unavailable.
   // Only our API sends this code, so other pages never show a sign-up message.
   auth_unavailable: 'signup_unavailable',
+  // From POST /api/v1/demo/session (A56): other clicks held the demo's turn
+  // too long, or Auth or the database is down.
+  demo_busy: 'demo_busy',
+  demo_unavailable: 'demo_unavailable',
   network_error: 'network',
 }
 
@@ -64,6 +70,8 @@ export const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
   invalid_email: 'Enter a valid email address.',
   rate_limited: 'Too many attempts. Wait a minute, then try again.',
   signup_unavailable: 'Sign-up is temporarily unavailable. Try again in a minute.',
+  demo_busy: 'The demo is busy right now. Try again in a moment.',
+  demo_unavailable: 'The demo is temporarily unavailable. Try again in a minute.',
   network: 'Couldn’t reach the server. Check your connection and try again.',
   unknown: 'Something went wrong. Try again.',
 }

@@ -28,6 +28,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/demo/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Demo Session
+         * @description Reset the demo account and return a session for it (plan Section 13, A56).
+         *
+         *     The browser passes both tokens to `supabase.auth.setSession`.
+         */
+        post: operations["demo_session_api_v1_demo_session_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -63,6 +85,7 @@ export interface paths {
          * @description The signed-in user's id, taken from the verified token (plan Section 20, Milestone 2).
          *
          *     A test route for the auth dependency; later endpoints under /me build on it.
+         *     `is_demo` tells the frontend this is the shared demo account (A56).
          */
         get: operations["me_api_v1_me_get"];
         put?: never;
@@ -77,6 +100,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * DemoSessionResponse
+         * @description The two tokens `supabase.auth.setSession` needs (plan Section 13).
+         */
+        DemoSessionResponse: {
+            /** Access Token */
+            access_token: string;
+            /** Refresh Token */
+            refresh_token: string;
+        };
         /**
          * ErrorResponse
          * @description The body of every error response (plan Section 11).
@@ -103,6 +136,8 @@ export interface components {
         };
         /** MeResponse */
         MeResponse: {
+            /** Is Demo */
+            is_demo: boolean;
             /**
              * User Id
              * Format: uuid
@@ -174,6 +209,53 @@ export interface operations {
                 };
             };
             /** @description Supabase Auth is unreachable or not configured (`auth_unavailable`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    demo_session_api_v1_demo_session_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoSessionResponse"];
+                };
+            };
+            /** @description Too many demo requests (`rate_limited`). Includes `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error (`internal_error`). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Supabase Auth or the database is unreachable or not configured (`demo_unavailable`), or other demo clicks kept it busy (`demo_busy`). */
             503: {
                 headers: {
                     [name: string]: unknown;

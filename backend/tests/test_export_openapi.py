@@ -24,7 +24,7 @@ def test_export_describes_me_with_the_bearer_scheme() -> None:
     schema = json.loads(openapi_json())
 
     assert schema["paths"]["/api/v1/me"]["get"]["security"] == [{"HTTPBearer": []}]
-    assert schema["components"]["schemas"]["MeResponse"]["required"] == ["user_id"]
+    assert schema["components"]["schemas"]["MeResponse"]["required"] == ["user_id", "is_demo"]
 
 
 def test_export_does_not_need_a_configured_environment(monkeypatch: pytest.MonkeyPatch) -> None:

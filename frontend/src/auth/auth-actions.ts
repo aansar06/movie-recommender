@@ -61,6 +61,21 @@ export async function signInWithGoogle(next: string): Promise<AuthResult> {
 }
 
 /**
+ * "Try the demo" (plan Section 13, A56): our API resets the shared demo
+ * account and signs in to it server-side, so no demo password ever reaches the
+ * browser; the browser only stores the session it hands back.
+ */
+export async function startDemo(): Promise<AuthResult> {
+  try {
+    const tokens = await unwrap(api.POST('/api/v1/demo/session'))
+    const { error } = await supabase.auth.setSession(tokens)
+    return error ? toAuthErrorKind(error) : null
+  } catch (error) {
+    return toAuthErrorKind(error)
+  }
+}
+
+/**
  * Email sign-up (plan Section 21, A52): our API makes sure an account exists,
  * with no password, then Supabase emails a sign-in link. The link leads to
  * /set-password, so whoever opens it is the one who chooses the password.

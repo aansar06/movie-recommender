@@ -10,7 +10,7 @@ describe('generated API types (A38)', () => {
       paths['/api/v1/me']['get']['responses'][200]['content']['application/json']
 
     expectTypeOf<MeResponse>().toEqualTypeOf<components['schemas']['MeResponse']>()
-    expectTypeOf<MeResponse>().toEqualTypeOf<{ user_id: string }>()
+    expectTypeOf<MeResponse>().toEqualTypeOf<{ user_id: string; is_demo: boolean }>()
   })
 
   it('describes GET /api/v1/health as returning status ok', () => {

@@ -9,6 +9,7 @@ const actions = vi.hoisted(() => ({
   signUp: vi.fn(),
   signInWithPassword: vi.fn(),
   signInWithGoogle: vi.fn(),
+  startDemo: vi.fn(),
   signOutLocally: vi.fn(),
   exchangeCodeForSession: vi.fn(),
 }))
@@ -111,6 +112,19 @@ describe('/signup', () => {
     renderApp('/signup')
 
     expect(page().getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
+  })
+
+  it('offers the demo, which goes home afterwards (A56)', async () => {
+    actions.startDemo.mockResolvedValue(null)
+    const { router } = renderApp('/signup')
+
+    await userEvent.setup().click(page().getByRole('button', { name: 'Try the demo' }))
+
+    expect(actions.startDemo).toHaveBeenCalledOnce()
+    expect(actions.signUp).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
   })
 })
 

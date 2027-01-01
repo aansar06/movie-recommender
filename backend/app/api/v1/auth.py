@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
+from app.api.v1.client_ip import client_ip
 from app.core.errors import AppError
 from app.core.openapi import error
 from app.schemas.auth import SignupRequest
@@ -14,15 +15,6 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def get_signup_service(request: Request) -> SignupService:
     service: SignupService = request.app.state.signup_service
     return service
-
-
-def client_ip(request: Request) -> str:
-    """The address the request came from.
-
-    Behind Cloud Run's load balancer this is the proxy, not the visitor; using
-    the forwarding header safely is an open question for Milestone 9 (A52).
-    """
-    return request.client.host if request.client else "unknown"
 
 
 @router.post(
